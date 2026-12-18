@@ -114,7 +114,7 @@ Enable **Server Members** and **Message Content** in the Developer Portal if you
 4. Startup command:
 
 ```bash
-[ -d node_modules/discord.js ] || npm ci --omit=dev; node index.js
+[ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev; node index.js
 ```
 
 Don't run `npm ci --omit=dev` on every start — it reinstalls everything each restart. Run it once, or only after `package.json` changes.

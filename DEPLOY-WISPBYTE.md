@@ -45,13 +45,13 @@ In **Startup / Server Configuration**, add:
 Startup command:
 
 ```bash
-[ -d node_modules/discord.js ] || npm ci --omit=dev; node index.js
+[ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev; node index.js
 ```
 
 If you turn **Auto-update on startup** off, use:
 
 ```bash
-git pull --ff-only && ([ -d node_modules/discord.js ] || npm ci --omit=dev) && node index.js
+git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev) && node index.js
 ```
 
 ## 4. Verify
