@@ -342,20 +342,37 @@ async function syncGuildCommands(readyClient, guildId) {
 
 async function registerCommands(readyClient) {
   const appId = config.clientId || readyClient.user.id;
-  if (config.guildId) {
-    if (!readyClient.guilds.cache.has(config.guildId)) {
-      console.warn(
-        `GUILD_ID is set to ${config.guildId}, but the bot is not in that server yet — commands were not registered.`,
-      );
-      return;
-    }
-    const count = await syncGuildCommands(readyClient, config.guildId);
-    console.log(`Registered ${count} slash commands in guild ${config.guildId}`);
+
+  if (config.guildId && !readyClient.guilds.cache.has(config.guildId)) {
+    console.warn(
+      `GUILD_ID is set to ${config.guildId}, but the bot is not in that server yet — commands were not registered.`,
+    );
     return;
   }
 
-  await rest.put(Routes.applicationCommands(appId), { body: commands });
-  console.log(`Registered ${commands.length} global slash commands`);
+  // Register per-server commands so updates show up instantly. If GUILD_ID is
+  // not set, sync every server the bot is currently in.
+  const guildIds = config.guildId
+    ? [config.guildId]
+    : [...readyClient.guilds.cache.keys()];
+
+  if (!guildIds.length) {
+    console.warn('The bot is not in any server yet — invite it, then restart.');
+    return;
+  }
+
+  for (const guildId of guildIds) {
+    const count = await syncGuildCommands(readyClient, guildId);
+    console.log(`Registered ${count} slash commands in guild ${guildId}`);
+  }
+
+  // Remove any old global commands so they can't linger or delay updates.
+  try {
+    await rest.put(Routes.applicationCommands(appId), { body: [] });
+    console.log('Cleared global slash commands (using per-server commands).');
+  } catch (error) {
+    console.warn('Could not clear global slash commands:', error.message);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2540,16 +2557,8 @@ async function handleSetupCommand(interaction) {
   // /setup runs once: remove it from Discord after a clean run.
   if (guildSetup(guild.id).setupComplete) {
     try {
-      if (config.guildId) {
-        const count = await syncGuildCommands(interaction.client, guild.id);
-        console.log(`/setup completed; /setup removed (${count} commands remain).`);
-      } else {
-        const appId = config.clientId || interaction.client.user.id;
-        await rest.put(Routes.applicationCommands(appId), {
-          body: commands.filter((command) => command.name !== 'setup'),
-        });
-        console.log('/setup completed; /setup removed from global commands.');
-      }
+      const count = await syncGuildCommands(interaction.client, guild.id);
+      console.log(`/setup completed; /setup removed (${count} commands remain).`);
     } catch (error) {
       console.warn('Could not remove the /setup command:', error.message);
     }
