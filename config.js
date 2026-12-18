@@ -14,6 +14,36 @@ module.exports = {
 
   embedColor: 0x5865f2,
 
+  // Bot presence shown in Discord (editable from Wispbyte env vars).
+  // BOT_STATUS: online | idle | dnd | invisible
+  // BOT_ACTIVITY_TYPE: playing | watching | listening | competing | custom
+  // BOT_ACTIVITY_TEXT: e.g. "over the server" -> "Watching over the server"
+  presence: {
+    status: envId('BOT_STATUS') || 'online',
+    activityType: envId('BOT_ACTIVITY_TYPE') || 'watching',
+    activityText: envId('BOT_ACTIVITY_TEXT') || 'over the server',
+  },
+
+  // Optional channel for moderation action logs.
+  modLogChannelId: envId('MOD_LOG_CHANNEL_ID'),
+
+  // Optional channel for level-up announcements (created automatically by /setup).
+  leveling: {
+    channelId: envId('LEVEL_CHANNEL_ID'),
+    xpMin: 15,
+    xpMax: 25,
+    cooldownMs: 60_000,
+  },
+
+  // Level reward roles created by /setup and auto-assigned on level up.
+  levelRoles: [
+    { level: 5, name: 'Level 5', color: 0x95a5a6 },
+    { level: 10, name: 'Level 10', color: 0x1abc9c },
+    { level: 20, name: 'Level 20', color: 0x3498db },
+    { level: 30, name: 'Level 30', color: 0x9b59b6 },
+    { level: 50, name: 'Level 50', color: 0xe67e22 },
+  ],
+
   // Welcome message posted when a human member joins (needs Server Members intent).
   // Leave WELCOME_CHANNEL_ID empty to turn it off. Placeholders: {user}, {server}, {memberCount}.
   welcome: {

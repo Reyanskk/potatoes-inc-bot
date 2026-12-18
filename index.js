@@ -53,6 +53,72 @@ async function getTextChannel(guild, channelId) {
 }
 
 // ---------------------------------------------------------------------------
+// Per-server setup state (created by /setup, overrides optional env IDs)
+// ---------------------------------------------------------------------------
+
+const SETUP_STATE_FILE = path.join(config.dataDir, 'setup.json');
+const setupState = { guilds: {} };
+
+function loadSetupState() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(SETUP_STATE_FILE, 'utf8'));
+    setupState.guilds =
+      raw.guilds && typeof raw.guilds === 'object' && !Array.isArray(raw.guilds)
+        ? raw.guilds
+        : {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the setup state:', error.message);
+    }
+  }
+}
+
+function saveSetupState() {
+  try {
+    fs.mkdirSync(path.dirname(SETUP_STATE_FILE), { recursive: true });
+    fs.writeFileSync(SETUP_STATE_FILE, JSON.stringify(setupState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the setup state:', error.message);
+  }
+}
+
+function guildSetup(guildId) {
+  return setupState.guilds[guildId] || {};
+}
+
+function welcomeChannelId(guildId) {
+  return guildSetup(guildId).welcomeChannelId || config.welcome.channelId;
+}
+
+function levelChannelId(guildId) {
+  return guildSetup(guildId).levelChannelId || config.leveling.channelId;
+}
+
+function modLogChannelId(guildId) {
+  return guildSetup(guildId).modLogChannelId || config.modLogChannelId;
+}
+
+function ticketSettingsFor(guildId) {
+  const setup = guildSetup(guildId);
+  const staffRoleIds = [
+    ...new Set(
+      [
+        setup.ticketStaffRoleId,
+        ...(Array.isArray(setup.staffRoleIds) ? setup.staffRoleIds : []),
+        config.tickets.staffRoleId,
+      ].filter(Boolean),
+    ),
+  ];
+  return {
+    panelChannelId: setup.ticketPanelChannelId || config.tickets.panelChannelId,
+    categoryId: setup.ticketCategoryId || config.tickets.categoryId,
+    staffRoleId: setup.ticketStaffRoleId || config.tickets.staffRoleId,
+    staffRoleIds,
+    logChannelId: setup.ticketLogChannelId || config.tickets.logChannelId,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Slash commands
 // ---------------------------------------------------------------------------
 
@@ -82,6 +148,150 @@ const commands = [
     .addRoleOption((option) =>
       option.setName('role').setDescription('The role to remove').setRequired(true),
     ),
+  new SlashCommandBuilder()
+    .setName('moderate')
+    .setDescription('Moderation commands')
+    .addSubcommand((sub) =>
+      sub
+        .setName('warn')
+        .setDescription('Warn a member')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The member').setRequired(true),
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('warnings')
+        .setDescription('Show a member’s warnings')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The member').setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('clearwarns')
+        .setDescription('Clear all warnings for a member')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The member').setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('timeout')
+        .setDescription('Timeout a member (max 28 days)')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The member').setRequired(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('duration')
+            .setDescription('e.g. 10m, 2h, 1d')
+            .setRequired(true)
+            .setMaxLength(20),
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('untimeout')
+        .setDescription('Remove a timeout from a member')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The member').setRequired(true),
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('kick')
+        .setDescription('Kick a member')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The member').setRequired(true),
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('ban')
+        .setDescription('Ban a user')
+        .addUserOption((option) =>
+          option.setName('user').setDescription('The user').setRequired(true),
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('unban')
+        .setDescription('Unban a user by ID')
+        .addStringOption((option) =>
+          option.setName('user_id').setDescription('User ID').setRequired(true),
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('purge')
+        .setDescription('Delete recent messages in this channel')
+        .addIntegerOption((option) =>
+          option
+            .setName('count')
+            .setDescription('How many messages (1–100)')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(100),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('slowmode')
+        .setDescription('Set channel slowmode')
+        .addStringOption((option) =>
+          option
+            .setName('duration')
+            .setDescription('e.g. 10s, 1m, off')
+            .setRequired(true)
+            .setMaxLength(20),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('lock')
+        .setDescription('Stop @everyone from chatting in this channel')
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('unlock')
+        .setDescription('Allow @everyone to chat in this channel again')
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(500),
+        ),
+    ),
+  new SlashCommandBuilder()
+    .setName('setup')
+    .setDescription('Create starter channels, roles, and post the ticket panel (Admin only)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+  new SlashCommandBuilder()
+    .setName('rank')
+    .setDescription('Show your or another member’s level and XP')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('The member (defaults to you)'),
+    ),
+  new SlashCommandBuilder().setName('levels').setDescription('Top 10 members by XP'),
   new SlashCommandBuilder()
     .setName('ticketpanel')
     .setDescription('Post the ticket panel (Create Ticket button)')
@@ -191,6 +401,935 @@ async function handleRoleCommand(interaction, action) {
 }
 
 // ---------------------------------------------------------------------------
+// Moderation: /moderate and p! / P! / p / P prefix commands
+// ---------------------------------------------------------------------------
+
+const TIME_UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+const TIMEOUT_MAX_MS = 28 * 86_400_000;
+const SLOWMODE_MAX_SECONDS = 21_600;
+
+function parseDurationMs(value) {
+  const text = String(value || '').trim().toLowerCase();
+  const match = /^(\d+)\s*(s|m|h|d|w)?$/.exec(text);
+  if (!match) return null;
+  const unit = match[2] || 's';
+  const ms = Number(match[1]) * TIME_UNIT_MS[unit];
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+function parseSlowmodeSeconds(value) {
+  const text = String(value || '').trim().toLowerCase();
+  if (text === 'off' || text === '0' || text === '0s') return 0;
+  const ms = parseDurationMs(text);
+  if (!ms) return null;
+  const seconds = Math.floor(ms / 1000);
+  return seconds >= 1 && seconds <= SLOWMODE_MAX_SECONDS ? seconds : null;
+}
+
+const MODERATION_STATE_FILE = path.join(config.dataDir, 'moderation.json');
+const moderationState = { warnCounter: 0, warnings: [] };
+
+function loadModerationState() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(MODERATION_STATE_FILE, 'utf8'));
+    moderationState.warnCounter = Number(raw.warnCounter) || 0;
+    moderationState.warnings = Array.isArray(raw.warnings)
+      ? raw.warnings.filter((warning) => warning && warning.guildId && warning.userId)
+      : [];
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the moderation state:', error.message);
+    }
+  }
+}
+
+function saveModerationState() {
+  try {
+    fs.mkdirSync(path.dirname(MODERATION_STATE_FILE), { recursive: true });
+    if (moderationState.warnings.length > 20_000) {
+      moderationState.warnings = moderationState.warnings.slice(-20_000);
+    }
+    fs.writeFileSync(MODERATION_STATE_FILE, JSON.stringify(moderationState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the moderation state:', error.message);
+  }
+}
+
+function cleanReason(reason) {
+  return String(reason || '').trim().slice(0, 500) || 'No reason provided.';
+}
+
+function auditReason(actor, reason) {
+  return `${actor.user.tag}: ${cleanReason(reason)}`.slice(0, 512);
+}
+
+function hasGuildPermission(member, guild, permission) {
+  if (!member) return false;
+  if (guild && guild.ownerId === member.id) return true;
+  return Boolean(member.permissions?.has(permission));
+}
+
+function checkActorPermission(guild, actor, permission, label) {
+  if (hasGuildPermission(actor, guild, permission)) return null;
+  return `You need the **${label}** permission to use this.`;
+}
+
+function checkBotPermission(guild, permission, label) {
+  if (guild.members.me?.permissions.has(permission)) return null;
+  return `I need the **${label}** permission to do that.`;
+}
+
+function checkModerationHierarchy(guild, actor, target, requireBotAbove = true) {
+  if (target.id === actor.id) return 'You can’t moderate yourself.';
+  if (target.id === client.user?.id) return 'I can’t moderate myself.';
+  if (guild.ownerId === target.id) return 'The server owner can’t be moderated.';
+  if (
+    actor.id !== guild.ownerId &&
+    actor.roles.highest.position <= target.roles.highest.position
+  ) {
+    return 'That member has a role above or equal to yours.';
+  }
+  if (
+    requireBotAbove &&
+    guild.members.me &&
+    guild.members.me.roles.highest.position <= target.roles.highest.position
+  ) {
+    return 'My highest role needs to be above that member’s highest role.';
+  }
+  return null;
+}
+
+async function notifyUser(userId, description) {
+  const user = await client.users.fetch(userId).catch(() => null);
+  if (!user) return;
+  await user
+    .send({ embeds: [textEmbed(description)] })
+    .catch(() => {});
+}
+
+async function logModeration(guild, { action, actor, targetText, reason, fields = [], color }) {
+  const channel = await getTextChannel(guild, modLogChannelId(guild.id));
+  if (!channel) return;
+
+  const embed = {
+    color: color ?? COLOR,
+    title: `🛡️ ${action}`,
+    fields: [
+      ...(targetText ? [{ name: 'Target', value: targetText, inline: true }] : []),
+      { name: 'Moderator', value: `<@${actor.id}>`, inline: true },
+      ...(reason ? [{ name: 'Reason', value: cleanReason(reason) }] : []),
+      ...fields,
+    ],
+    timestamp: new Date().toISOString(),
+  };
+
+  await channel
+    .send({ embeds: [embed] })
+    .catch((error) => console.warn('Could not log the moderation action:', error.message));
+}
+
+async function performWarn({ guild, actor, targetUser, member, reason }) {
+  const denied = checkActorPermission(
+    guild,
+    actor,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (denied) return { ok: false, message: denied };
+  if (!member) return { ok: false, message: 'That user is not in this server.' };
+
+  const hierarchy = checkModerationHierarchy(guild, actor, member, false);
+  if (hierarchy) return { ok: false, message: hierarchy };
+
+  const clean = cleanReason(reason);
+  moderationState.warnCounter += 1;
+  moderationState.warnings.push({
+    id: moderationState.warnCounter,
+    guildId: guild.id,
+    userId: targetUser.id,
+    moderatorId: actor.id,
+    reason: clean,
+    createdAt: Date.now(),
+  });
+  saveModerationState();
+
+  const count = moderationState.warnings.filter(
+    (warning) => warning.guildId === guild.id && warning.userId === targetUser.id,
+  ).length;
+
+  await notifyUser(
+    targetUser.id,
+    `⚠️ You were warned in **${guild.name}**.\n**Reason:** ${clean}`,
+  );
+  await logModeration(guild, {
+    action: 'Member warned',
+    actor,
+    targetText: `<@${targetUser.id}> (${targetUser.tag})`,
+    reason: clean,
+    fields: [{ name: 'Total warnings', value: String(count), inline: true }],
+    color: 0xfee75c,
+  });
+
+  return {
+    ok: true,
+    message: `⚠️ Warned <@${targetUser.id}> — warning **#${count}**.\n**Reason:** ${clean}`,
+  };
+}
+
+async function performWarnings({ guild, actor, targetUser }) {
+  const denied = checkActorPermission(
+    guild,
+    actor,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (denied) return { ok: false, message: denied };
+
+  const warnings = moderationState.warnings.filter(
+    (warning) => warning.guildId === guild.id && warning.userId === targetUser.id,
+  );
+  if (!warnings.length) {
+    return { ok: true, message: `✅ <@${targetUser.id}> has no warnings.` };
+  }
+
+  const recent = warnings.slice(-10);
+  const lines = recent.map(
+    (warning) =>
+      `**#${warning.id}** • <t:${Math.floor(warning.createdAt / 1000)}:R> • ${warning.reason} — <@${warning.moderatorId}>`,
+  );
+  if (warnings.length > recent.length) {
+    lines.unshift(`…and **${warnings.length - recent.length}** older warning(s)`);
+  }
+
+  return {
+    ok: true,
+    message: `⚠️ **${warnings.length}** warning(s) for <@${targetUser.id}>:\n${lines.join('\n')}`,
+  };
+}
+
+async function performClearWarns({ guild, actor, targetUser, member }) {
+  const denied = checkActorPermission(
+    guild,
+    actor,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (denied) return { ok: false, message: denied };
+
+  if (member) {
+    const hierarchy = checkModerationHierarchy(guild, actor, member, false);
+    if (hierarchy) return { ok: false, message: hierarchy };
+  }
+
+  const before = moderationState.warnings.length;
+  moderationState.warnings = moderationState.warnings.filter(
+    (warning) => !(warning.guildId === guild.id && warning.userId === targetUser.id),
+  );
+  const removed = before - moderationState.warnings.length;
+  saveModerationState();
+
+  if (removed) {
+    await logModeration(guild, {
+      action: 'Warnings cleared',
+      actor,
+      targetText: `<@${targetUser.id}> (${targetUser.tag})`,
+      fields: [{ name: 'Removed', value: String(removed), inline: true }],
+    });
+  }
+
+  return {
+    ok: true,
+    message: removed
+      ? `🧹 Cleared **${removed}** warning(s) for <@${targetUser.id}>.`
+      : `✅ <@${targetUser.id}> had no warnings to clear.`,
+  };
+}
+
+async function performTimeout({ guild, actor, member, ms, reason }) {
+  const denied = checkActorPermission(
+    guild,
+    actor,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (denied) return { ok: false, message: denied };
+  if (!member) return { ok: false, message: 'That user is not in this server.' };
+
+  const hierarchy = checkModerationHierarchy(guild, actor, member, true);
+  if (hierarchy) return { ok: false, message: hierarchy };
+
+  const botDenied = checkBotPermission(
+    guild,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (botDenied) return { ok: false, message: botDenied };
+
+  const clean = cleanReason(reason);
+  try {
+    await member.timeout(ms, auditReason(actor, clean));
+  } catch (error) {
+    console.error('Timeout failed:', error);
+    return {
+      ok: false,
+      message: 'I couldn’t time them out. Check my **Moderate Members** permission and role position.',
+    };
+  }
+
+  await notifyUser(
+    member.id,
+    `⏳ You were timed out in **${guild.name}** for **${formatDuration(ms)}**.\n**Reason:** ${clean}`,
+  );
+  await logModeration(guild, {
+    action: 'Member timed out',
+    actor,
+    targetText: `<@${member.id}> (${member.user.tag})`,
+    reason: clean,
+    fields: [{ name: 'Duration', value: formatDuration(ms), inline: true }],
+    color: 0xfee75c,
+  });
+
+  return {
+    ok: true,
+    message: `⏳ Timed out <@${member.id}> for **${formatDuration(ms)}**.\n**Reason:** ${clean}`,
+  };
+}
+
+async function performUntimeout({ guild, actor, member, reason }) {
+  const denied = checkActorPermission(
+    guild,
+    actor,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (denied) return { ok: false, message: denied };
+  if (!member) return { ok: false, message: 'That user is not in this server.' };
+
+  const hierarchy = checkModerationHierarchy(guild, actor, member, true);
+  if (hierarchy) return { ok: false, message: hierarchy };
+
+  const botDenied = checkBotPermission(
+    guild,
+    PermissionFlagsBits.ModerateMembers,
+    'Moderate Members',
+  );
+  if (botDenied) return { ok: false, message: botDenied };
+
+  const clean = cleanReason(reason);
+  try {
+    await member.timeout(null, auditReason(actor, clean));
+  } catch (error) {
+    console.error('Untimeout failed:', error);
+    return { ok: false, message: 'I couldn’t remove their timeout.' };
+  }
+
+  await notifyUser(member.id, `✅ Your timeout in **${guild.name}** was removed.`);
+  await logModeration(guild, {
+    action: 'Timeout removed',
+    actor,
+    targetText: `<@${member.id}> (${member.user.tag})`,
+    reason: clean,
+    color: 0x57f287,
+  });
+
+  return {
+    ok: true,
+    message: `✅ Removed the timeout from <@${member.id}>.\n**Reason:** ${clean}`,
+  };
+}
+
+async function performKick({ guild, actor, member, reason }) {
+  const denied = checkActorPermission(guild, actor, PermissionFlagsBits.KickMembers, 'Kick Members');
+  if (denied) return { ok: false, message: denied };
+  if (!member) return { ok: false, message: 'That user is not in this server.' };
+
+  const hierarchy = checkModerationHierarchy(guild, actor, member, true);
+  if (hierarchy) return { ok: false, message: hierarchy };
+
+  const botDenied = checkBotPermission(guild, PermissionFlagsBits.KickMembers, 'Kick Members');
+  if (botDenied) return { ok: false, message: botDenied };
+
+  const clean = cleanReason(reason);
+  await notifyUser(
+    member.id,
+    `👢 You were kicked from **${guild.name}**.\n**Reason:** ${clean}`,
+  );
+
+  try {
+    await member.kick(auditReason(actor, clean));
+  } catch (error) {
+    console.error('Kick failed:', error);
+    return { ok: false, message: 'I couldn’t kick them. Check my **Kick Members** permission and role position.' };
+  }
+
+  await logModeration(guild, {
+    action: 'Member kicked',
+    actor,
+    targetText: `<@${member.id}> (${member.user.tag})`,
+    reason: clean,
+    color: 0xed4245,
+  });
+
+  return { ok: true, message: `👢 Kicked <@${member.id}>.\n**Reason:** ${clean}` };
+}
+
+async function performBan({ guild, actor, targetUser, member, userId, reason }) {
+  const denied = checkActorPermission(guild, actor, PermissionFlagsBits.BanMembers, 'Ban Members');
+  if (denied) return { ok: false, message: denied };
+
+  const targetId = targetUser?.id || userId;
+  if (!/^\d{17,20}$/.test(String(targetId || ''))) {
+    return { ok: false, message: 'Provide a valid user mention or user ID.' };
+  }
+  if (targetId === actor.id) return { ok: false, message: 'You can’t ban yourself.' };
+  if (targetId === client.user?.id) return { ok: false, message: 'I can’t ban myself.' };
+  if (guild.ownerId === targetId) return { ok: false, message: 'The server owner can’t be banned.' };
+
+  if (member) {
+    const hierarchy = checkModerationHierarchy(guild, actor, member, true);
+    if (hierarchy) return { ok: false, message: hierarchy };
+  }
+
+  const botDenied = checkBotPermission(guild, PermissionFlagsBits.BanMembers, 'Ban Members');
+  if (botDenied) return { ok: false, message: botDenied };
+
+  const clean = cleanReason(reason);
+  const user = targetUser || (await client.users.fetch(targetId).catch(() => null));
+  const mention = `<@${targetId}>`;
+  const targetText = user ? `${mention} (${user.tag ?? user.username})` : mention;
+
+  await notifyUser(targetId, `🔨 You were banned from **${guild.name}**.\n**Reason:** ${clean}`);
+
+  try {
+    await guild.members.ban(targetId, { reason: auditReason(actor, clean) });
+  } catch (error) {
+    console.error('Ban failed:', error);
+    return { ok: false, message: 'I couldn’t ban them. Check my **Ban Members** permission and role position.' };
+  }
+
+  await logModeration(guild, {
+    action: 'User banned',
+    actor,
+    targetText,
+    reason: clean,
+    color: 0xed4245,
+  });
+
+  return { ok: true, message: `🔨 Banned ${mention}.\n**Reason:** ${clean}` };
+}
+
+async function performUnban({ guild, actor, userId, reason }) {
+  const denied = checkActorPermission(guild, actor, PermissionFlagsBits.BanMembers, 'Ban Members');
+  if (denied) return { ok: false, message: denied };
+
+  const id = String(userId || '').trim();
+  if (!/^\d{17,20}$/.test(id)) return { ok: false, message: 'Provide a valid user ID.' };
+
+  const botDenied = checkBotPermission(guild, PermissionFlagsBits.BanMembers, 'Ban Members');
+  if (botDenied) return { ok: false, message: botDenied };
+
+  const clean = cleanReason(reason);
+  let user = null;
+  try {
+    const ban = await guild.bans.fetch(id);
+    user = ban.user;
+  } catch (error) {
+    if (error?.code === 10026) {
+      return { ok: false, message: `<@${id}> is not banned.` };
+    }
+    user = await client.users.fetch(id).catch(() => null);
+  }
+
+  try {
+    await guild.members.unban(id, auditReason(actor, clean));
+  } catch (error) {
+    console.error('Unban failed:', error);
+    return { ok: false, message: 'I couldn’t unban that user.' };
+  }
+
+  const targetText = user ? `<@${id}> (${user.tag ?? user.username})` : `<@${id}>`;
+  await logModeration(guild, {
+    action: 'User unbanned',
+    actor,
+    targetText,
+    reason: clean,
+    color: 0x57f287,
+  });
+
+  return { ok: true, message: `✅ Unbanned <@${id}>.\n**Reason:** ${clean}` };
+}
+
+async function performPurge({ guild, actor, channel, count }) {
+  const denied = checkActorPermission(guild, actor, PermissionFlagsBits.ManageMessages, 'Manage Messages');
+  if (denied) return { ok: false, message: denied };
+
+  const botDenied = checkBotPermission(guild, PermissionFlagsBits.ManageMessages, 'Manage Messages');
+  if (botDenied) return { ok: false, message: botDenied };
+
+  if (!channel || typeof channel.bulkDelete !== 'function') {
+    return { ok: false, message: 'I can’t purge messages in this channel.' };
+  }
+  if (count < 1 || count > 100) {
+    return { ok: false, message: 'Choose a count between **1** and **100**.' };
+  }
+
+  let deleted;
+  try {
+    deleted = await channel.bulkDelete(count, true);
+  } catch (error) {
+    console.error('Purge failed:', error);
+    return {
+      ok: false,
+      message: 'I couldn’t delete those messages. Messages older than 14 days can’t be bulk-deleted.',
+    };
+  }
+
+  await logModeration(guild, {
+    action: 'Messages purged',
+    actor,
+    targetText: `<#${channel.id}>`,
+    fields: [{ name: 'Deleted', value: String(deleted.size), inline: true }],
+  });
+
+  return {
+    ok: true,
+    message: `🧹 Deleted **${deleted.size}** message${deleted.size === 1 ? '' : 's'} in <#${channel.id}>.`,
+  };
+}
+
+async function performSlowmode({ guild, actor, channel, seconds }) {
+  const denied = checkActorPermission(guild, actor, PermissionFlagsBits.ManageChannels, 'Manage Channels');
+  if (denied) return { ok: false, message: denied };
+
+  const botDenied = checkBotPermission(guild, PermissionFlagsBits.ManageChannels, 'Manage Channels');
+  if (botDenied) return { ok: false, message: botDenied };
+
+  if (!channel || typeof channel.setRateLimitPerUser !== 'function') {
+    return { ok: false, message: 'I can’t set slowmode in this channel.' };
+  }
+
+  try {
+    await channel.setRateLimitPerUser(seconds, auditReason(actor, 'Slowmode updated'));
+  } catch (error) {
+    console.error('Slowmode failed:', error);
+    return { ok: false, message: 'I couldn’t update slowmode. Check my **Manage Channels** permission.' };
+  }
+
+  const label = seconds === 0 ? 'off' : formatDuration(seconds * 1000);
+  await logModeration(guild, {
+    action: 'Slowmode updated',
+    actor,
+    targetText: `<#${channel.id}>`,
+    reason: `Slowmode: ${label}`,
+  });
+
+  return {
+    ok: true,
+    message: seconds === 0 ? '🐢 Slowmode turned **off**.' : `🐢 Slowmode set to **${label}**.`,
+  };
+}
+
+async function performChannelLock({ guild, actor, channel, lock, reason }) {
+  const denied = checkActorPermission(guild, actor, PermissionFlagsBits.ManageChannels, 'Manage Channels');
+  if (denied) return { ok: false, message: denied };
+
+  const botDenied =
+    checkBotPermission(guild, PermissionFlagsBits.ManageChannels, 'Manage Channels') ||
+    checkBotPermission(guild, PermissionFlagsBits.ManageRoles, 'Manage Roles');
+  if (botDenied) return { ok: false, message: botDenied };
+
+  if (!channel || typeof channel.permissionOverwrites?.edit !== 'function') {
+    return { ok: false, message: 'I can’t change permissions in this channel.' };
+  }
+
+  const clean = cleanReason(reason);
+  try {
+    await channel.permissionOverwrites.edit(
+      guild.roles.everyone,
+      { SendMessages: lock ? false : null },
+      { reason: auditReason(actor, clean) },
+    );
+  } catch (error) {
+    console.error('Channel lock/unlock failed:', error);
+    return { ok: false, message: 'I couldn’t update this channel’s permissions.' };
+  }
+
+  await logModeration(guild, {
+    action: lock ? 'Channel locked' : 'Channel unlocked',
+    actor,
+    targetText: `<#${channel.id}>`,
+    reason: clean,
+    color: lock ? 0xed4245 : 0x57f287,
+  });
+
+  return {
+    ok: true,
+    message: lock
+      ? `🔒 Locked <#${channel.id}> — @everyone can’t send messages.`
+      : `🔓 Unlocked <#${channel.id}> — @everyone can chat again.`,
+  };
+}
+
+const MOD_PREFIX_COMMANDS = new Set([
+  'warn',
+  'warnings',
+  'clearwarns',
+  'timeout',
+  'untimeout',
+  'kick',
+  'ban',
+  'unban',
+  'purge',
+  'slowmode',
+  'lock',
+  'unlock',
+  'help',
+  'modhelp',
+]);
+
+function parsePrefixCommand(content) {
+  if (typeof content !== 'string' || !content) return null;
+  if (content[0] !== 'p' && content[0] !== 'P') return null;
+
+  let rest;
+  if (content[1] === '!') {
+    rest = content.slice(2);
+  } else {
+    rest = content.slice(1);
+  }
+  rest = rest.trimStart();
+
+  const match = /^([a-zA-Z]+)(?:\s+([\s\S]*))?$/.exec(rest);
+  if (!match) return null;
+  const command = match[1].toLowerCase();
+  if (!MOD_PREFIX_COMMANDS.has(command)) return null;
+  return { command, rawArgs: (match[2] || '').trim() };
+}
+
+function extractUserId(token) {
+  if (!token) return null;
+  const mention = /^<@!?(\d{17,20})>$/.exec(token);
+  if (mention) return mention[1];
+  if (/^\d{17,20}$/.test(token)) return token;
+  return null;
+}
+
+const PREFIX_HELP = [
+  '**Moderation prefixes:** `p!`, `P!`, `p`, `P` — e.g. `p!warn @user`, `P warn @user`, `P!ban @user`',
+  '',
+  '`warn @user [reason]` — add a warning',
+  '`warnings @user` — list a member’s warnings',
+  '`clearwarns @user` — clear all warnings',
+  '`timeout @user 10m [reason]` — time them out (max 28d)',
+  '`untimeout @user [reason]` — remove a timeout',
+  '`kick @user [reason]` — kick a member',
+  '`ban @user [reason]` — ban a user',
+  '`unban <user id> [reason]` — unban by ID',
+  '`purge 25` — delete recent messages (1–100)',
+  '`slowmode 10s` / `slowmode off` — channel slowmode',
+  '`lock [reason]` / `unlock [reason]` — toggle @everyone chat',
+].join('\n');
+
+async function handlePrefixCommand(message) {
+  if (!message.guild || message.author.bot) return;
+  const parsed = parsePrefixCommand(message.content);
+  if (!parsed) return;
+
+  const guild = message.guild;
+  const actor = message.member;
+  if (!actor) return;
+
+  const reply = (text) =>
+    message
+      .reply({
+        embeds: [textEmbed(text)],
+        allowedMentions: { repliedUser: false, parse: [] },
+      })
+      .catch(() => {});
+
+  const { command, rawArgs } = parsed;
+  const tokens = rawArgs ? rawArgs.split(/\s+/).filter(Boolean) : [];
+
+  if (command === 'help' || command === 'modhelp') {
+    return reply(PREFIX_HELP);
+  }
+
+  if (command === 'lock' || command === 'unlock') {
+    const result = await performChannelLock({
+      guild,
+      actor,
+      channel: message.channel,
+      lock: command === 'lock',
+      reason: tokens.join(' '),
+    });
+    return reply(result.message);
+  }
+
+  if (command === 'purge') {
+    const count = Number(tokens[0]);
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
+      return reply('Usage: `p!purge <1–100>`');
+    }
+    const result = await performPurge({ guild, actor, channel: message.channel, count });
+    return reply(result.message);
+  }
+
+  if (command === 'slowmode') {
+    if (!tokens[0]) return reply('Usage: `p!slowmode <10s | 1m | off>`');
+    const seconds = parseSlowmodeSeconds(tokens[0]);
+    if (seconds === null) {
+      return reply('Use a duration like `10s`, `1m`, `1h`, or `off` (max 6h).');
+    }
+    const result = await performSlowmode({
+      guild,
+      actor,
+      channel: message.channel,
+      seconds,
+    });
+    return reply(result.message);
+  }
+
+  if (command === 'unban') {
+    const userId = extractUserId(tokens[0]);
+    if (!userId) return reply('Usage: `p!unban <user id> [reason]`');
+    const result = await performUnban({
+      guild,
+      actor,
+      userId,
+      reason: tokens.slice(1).join(' '),
+    });
+    return reply(result.message);
+  }
+
+  const targetId = extractUserId(tokens[0]);
+  if (!targetId) {
+    return reply(`Usage: \`p!${command} @user${command === 'timeout' ? ' 10m' : ' [reason]'}\``);
+  }
+
+  const rest = tokens.slice(1);
+  const member = await guild.members.fetch(targetId).catch(() => null);
+  const targetUser = member?.user || (await client.users.fetch(targetId).catch(() => null));
+
+  if (command === 'timeout') {
+    if (!rest[0]) return reply('Usage: `p!timeout @user 10m [reason]`');
+    const ms = parseDurationMs(rest[0]);
+    if (!ms) return reply('Use a duration like `10m`, `2h`, or `1d` (max 28d).');
+    if (ms > TIMEOUT_MAX_MS) return reply('Timeouts can be at most **28 days**.');
+    const result = await performTimeout({
+      guild,
+      actor,
+      member,
+      ms,
+      reason: rest.slice(1).join(' '),
+    });
+    return reply(result.message);
+  }
+
+  if (command === 'untimeout') {
+    const result = await performUntimeout({
+      guild,
+      actor,
+      member,
+      reason: rest.join(' '),
+    });
+    return reply(result.message);
+  }
+
+  if (command === 'kick') {
+    const result = await performKick({ guild, actor, member, reason: rest.join(' ') });
+    return reply(result.message);
+  }
+
+  if (command === 'ban') {
+    const result = await performBan({
+      guild,
+      actor,
+      targetUser,
+      member,
+      userId: targetId,
+      reason: rest.join(' '),
+    });
+    return reply(result.message);
+  }
+
+  if (command === 'warn') {
+    if (!targetUser) return reply('That user could not be found.');
+    const result = await performWarn({
+      guild,
+      actor,
+      targetUser,
+      member,
+      reason: rest.join(' '),
+    });
+    return reply(result.message);
+  }
+
+  if (command === 'warnings') {
+    if (!targetUser) return reply('That user could not be found.');
+    const result = await performWarnings({ guild, actor, targetUser });
+    return reply(result.message);
+  }
+
+  if (command === 'clearwarns') {
+    if (!targetUser) return reply('That user could not be found.');
+    const result = await performClearWarns({ guild, actor, targetUser, member });
+    return reply(result.message);
+  }
+}
+
+async function handleModerateCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Moderation commands only work inside a server.');
+
+  const sub = interaction.options.getSubcommand();
+  await interaction.deferReply({ ephemeral: true });
+
+  let result;
+  try {
+    switch (sub) {
+      case 'warn': {
+        const user = interaction.options.getUser('user', true);
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        result = await performWarn({
+          guild,
+          actor: interaction.member,
+          targetUser: user,
+          member,
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      case 'warnings': {
+        const user = interaction.options.getUser('user', true);
+        result = await performWarnings({ guild, actor: interaction.member, targetUser: user });
+        break;
+      }
+      case 'clearwarns': {
+        const user = interaction.options.getUser('user', true);
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        result = await performClearWarns({
+          guild,
+          actor: interaction.member,
+          targetUser: user,
+          member,
+        });
+        break;
+      }
+      case 'timeout': {
+        const user = interaction.options.getUser('user', true);
+        const duration = interaction.options.getString('duration', true);
+        const ms = parseDurationMs(duration);
+        if (!ms) {
+          result = { ok: false, message: 'Use a duration like `10m`, `2h`, or `1d` (max 28d).' };
+          break;
+        }
+        if (ms > TIMEOUT_MAX_MS) {
+          result = { ok: false, message: 'Timeouts can be at most **28 days**.' };
+          break;
+        }
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        result = await performTimeout({
+          guild,
+          actor: interaction.member,
+          member,
+          ms,
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      case 'untimeout': {
+        const user = interaction.options.getUser('user', true);
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        result = await performUntimeout({
+          guild,
+          actor: interaction.member,
+          member,
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      case 'kick': {
+        const user = interaction.options.getUser('user', true);
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        result = await performKick({
+          guild,
+          actor: interaction.member,
+          member,
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      case 'ban': {
+        const user = interaction.options.getUser('user', true);
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        result = await performBan({
+          guild,
+          actor: interaction.member,
+          targetUser: user,
+          member,
+          userId: user.id,
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      case 'unban': {
+        result = await performUnban({
+          guild,
+          actor: interaction.member,
+          userId: interaction.options.getString('user_id', true),
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      case 'purge': {
+        result = await performPurge({
+          guild,
+          actor: interaction.member,
+          channel: interaction.channel,
+          count: interaction.options.getInteger('count', true),
+        });
+        break;
+      }
+      case 'slowmode': {
+        const seconds = parseSlowmodeSeconds(interaction.options.getString('duration', true));
+        if (seconds === null) {
+          result = {
+            ok: false,
+            message: 'Use a duration like `10s`, `1m`, `1h`, or `off` (max 6h).',
+          };
+          break;
+        }
+        result = await performSlowmode({
+          guild,
+          actor: interaction.member,
+          channel: interaction.channel,
+          seconds,
+        });
+        break;
+      }
+      case 'lock':
+      case 'unlock': {
+        result = await performChannelLock({
+          guild,
+          actor: interaction.member,
+          channel: interaction.channel,
+          lock: sub === 'lock',
+          reason: interaction.options.getString('reason'),
+        });
+        break;
+      }
+      default:
+        result = { ok: false, message: 'Unknown moderation command.' };
+    }
+  } catch (error) {
+    console.error('Moderation command failed:', error);
+    result = { ok: false, message: 'Something went wrong running that moderation command.' };
+  }
+
+  return interaction.editReply({ embeds: [textEmbed(result.message)] });
+}
+
+// ---------------------------------------------------------------------------
 // Support tickets
 // ---------------------------------------------------------------------------
 
@@ -228,9 +1367,8 @@ function canHandleTickets(member, guild) {
   if (guild && guild.ownerId === member.id) return true;
   if (member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
   if (member.permissions?.has(PermissionFlagsBits.ManageChannels)) return true;
-  return Boolean(
-    config.tickets.staffRoleId && member.roles.cache.has(config.tickets.staffRoleId),
-  );
+  const { staffRoleIds } = ticketSettingsFor(guild.id);
+  return staffRoleIds.some((roleId) => member.roles.cache.has(roleId));
 }
 
 function ticketEmbed(ticket) {
@@ -309,8 +1447,9 @@ function ticketPanelPayload() {
 
 async function handleTicketPanel(interaction) {
   const guild = interaction.guild;
-  const channel = config.tickets.panelChannelId
-    ? await getTextChannel(guild, config.tickets.panelChannelId)
+  const { panelChannelId } = ticketSettingsFor(guild.id);
+  const channel = panelChannelId
+    ? await getTextChannel(guild, panelChannelId)
     : interaction.channel;
 
   if (!channel || !channel.isTextBased()) {
@@ -371,25 +1510,26 @@ async function handleTicketCreate(interaction) {
     return respond(interaction, 'I need **Manage Channels** to open ticket channels.');
   }
 
+  const settings = ticketSettingsFor(guild.id);
+
   let category = null;
-  if (config.tickets.categoryId) {
-    category = guild.channels.cache.get(config.tickets.categoryId) || null;
+  if (settings.categoryId) {
+    category = guild.channels.cache.get(settings.categoryId) || null;
     if (!category) {
       return respond(
         interaction,
-        'The configured ticket category was not found. Check `TICKET_CATEGORY_ID`.',
+        'The configured ticket category was not found. Run `/setup` again or update `TICKET_CATEGORY_ID`.',
       );
     }
   }
 
-  let staffRole = null;
-  if (config.tickets.staffRoleId) {
-    staffRole = guild.roles.cache.get(config.tickets.staffRoleId) || null;
-    if (!staffRole) {
-      console.warn(
-        `TICKET_STAFF_ROLE_ID is set to ${config.tickets.staffRoleId}, but that role was not found.`,
-      );
-    }
+  const staffRoles = settings.staffRoleIds
+    .map((roleId) => guild.roles.cache.get(roleId))
+    .filter(Boolean);
+  const pingRole = staffRoles[0] || null;
+
+  if (settings.staffRoleIds.length && !staffRoles.length) {
+    console.warn('Ticket staff roles are configured but could not be found in this server.');
   }
 
   const safeName =
@@ -431,7 +1571,7 @@ async function handleTicketCreate(interaction) {
     },
   ];
 
-  if (staffRole) {
+  for (const staffRole of staffRoles) {
     overwrites.push({
       id: staffRole.id,
       allow: [
@@ -475,12 +1615,12 @@ async function handleTicketCreate(interaction) {
 
   try {
     const notice = await channel.send({
-      content: `<@${interaction.user.id}>${staffRole ? ` <@&${staffRole.id}>` : ''}`,
+      content: `<@${interaction.user.id}>${pingRole ? ` <@&${pingRole.id}>` : ''}`,
       embeds: [ticketEmbed(ticket)],
       components: ticketComponents(ticket),
       allowedMentions: {
         users: [interaction.user.id],
-        roles: staffRole ? [staffRole.id] : [],
+        roles: pingRole ? [pingRole.id] : [],
       },
     });
     ticket.messageId = notice.id;
@@ -574,8 +1714,9 @@ async function handleTicketCloseConfirm(interaction) {
   delete ticketState.open[interaction.channelId];
   saveTicketState();
 
-  if (config.tickets.logChannelId) {
-    const logChannel = await getTextChannel(interaction.guild, config.tickets.logChannelId);
+  const ticketSettings = ticketSettingsFor(interaction.guild.id);
+  if (ticketSettings.logChannelId) {
+    const logChannel = await getTextChannel(interaction.guild, ticketSettings.logChannelId);
     if (logChannel) {
       await logChannel
         .send({
@@ -634,7 +1775,7 @@ async function pruneTickets(readyClient) {
 
 async function handleWelcome(member) {
   if (member.user.bot) return;
-  const channel = await getTextChannel(member.guild, config.welcome.channelId);
+  const channel = await getTextChannel(member.guild, welcomeChannelId(member.guild.id));
   if (!channel) return;
 
   const description = String(config.welcome.message || '')
@@ -693,6 +1834,680 @@ async function handleAutoReply(message) {
 }
 
 // ---------------------------------------------------------------------------
+// Levels: XP from chat, /rank, /levels, level-up announcements + reward roles
+// ---------------------------------------------------------------------------
+
+const LEVEL_STATE_FILE = path.join(config.dataDir, 'levels.json');
+const levelState = { guilds: {} };
+
+function loadLevels() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(LEVEL_STATE_FILE, 'utf8'));
+    levelState.guilds =
+      raw.guilds && typeof raw.guilds === 'object' && !Array.isArray(raw.guilds)
+        ? raw.guilds
+        : {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the level state:', error.message);
+    }
+  }
+}
+
+function saveLevels() {
+  try {
+    fs.mkdirSync(path.dirname(LEVEL_STATE_FILE), { recursive: true });
+    fs.writeFileSync(LEVEL_STATE_FILE, JSON.stringify(levelState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the level state:', error.message);
+  }
+}
+
+function xpForNextLevel(level) {
+  return 5 * level * level + 50 * level + 100;
+}
+
+function levelInfo(totalXp) {
+  let level = 1;
+  let remaining = Math.max(0, Number(totalXp) || 0);
+  while (remaining >= xpForNextLevel(level) && level < 1000) {
+    remaining -= xpForNextLevel(level);
+    level += 1;
+  }
+  return {
+    level,
+    xpIntoLevel: remaining,
+    xpNeeded: xpForNextLevel(level),
+  };
+}
+
+function levelProgressBar(ratio) {
+  const blocks = 10;
+  const filled = Math.max(0, Math.min(blocks, Math.round(ratio * blocks)));
+  return `${'█'.repeat(filled)}${'░'.repeat(blocks - filled)}`;
+}
+
+function guildLevelUsers(guildId) {
+  if (!levelState.guilds[guildId]) levelState.guilds[guildId] = {};
+  return levelState.guilds[guildId];
+}
+
+async function announceLevelUp(guild, userId, level) {
+  const channel = await getTextChannel(guild, levelChannelId(guild.id));
+  if (!channel) return;
+
+  await channel
+    .send({
+      embeds: [
+        textEmbed(`🎉 <@${userId}> reached **Level ${level}**!`, {
+          title: '⬆️ Level Up!',
+          timestamp: new Date().toISOString(),
+        }),
+      ],
+      allowedMentions: { users: [userId] },
+    })
+    .catch((error) => console.warn('Could not announce the level up:', error.message));
+}
+
+async function updateLevelRoles(guild, member, level) {
+  if (!member) return;
+  const setup = guildSetup(guild.id);
+  const roleIds = setup.levelRoleIds || {};
+  const eligible = config.levelRoles.filter(
+    (entry) => entry.level <= level && roleIds[String(entry.level)],
+  );
+  if (!eligible.length) return;
+
+  const top = eligible.reduce((best, entry) => (entry.level > best.level ? entry : best));
+  const me = guild.members.me;
+  const roles = guild.roles.cache;
+
+  for (const entry of config.levelRoles) {
+    const roleId = roleIds[String(entry.level)];
+    if (!roleId) continue;
+    const role = roles.get(roleId);
+    if (!role) continue;
+    if (me && me.roles.highest.position <= role.position) continue;
+
+    const has = member.roles.cache.has(roleId);
+    const isTop = entry.level === top.level;
+
+    try {
+      if (isTop && !has) {
+        await member.roles.add(role, `Level ${level} reward`);
+      } else if (!isTop && has) {
+        await member.roles.remove(role, `Level ${level} reward update`);
+      }
+    } catch (error) {
+      console.warn(`Could not update level role ${role.name}:`, error.message);
+    }
+  }
+}
+
+async function handleLevelMessage(message) {
+  if (!message.guild || message.author.bot) return;
+  if (typeof message.content !== 'string' || !message.content.trim()) return;
+  if (parsePrefixCommand(message.content)) return;
+
+  const guildId = message.guild.id;
+  const users = guildLevelUsers(guildId);
+  const record = users[message.author.id] || { xp: 0, lastXpAt: 0 };
+  const now = Date.now();
+  if (now - record.lastXpAt < config.leveling.cooldownMs) return;
+
+  const oldLevel = levelInfo(record.xp).level;
+  const gain =
+    Math.floor(Math.random() * (config.leveling.xpMax - config.leveling.xpMin + 1)) +
+    config.leveling.xpMin;
+  record.xp += gain;
+  record.lastXpAt = now;
+  users[message.author.id] = record;
+  saveLevels();
+
+  const newLevel = levelInfo(record.xp).level;
+  if (newLevel <= oldLevel) return;
+
+  await announceLevelUp(message.guild, message.author.id, newLevel);
+
+  const member =
+    message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
+  await updateLevelRoles(message.guild, member, newLevel);
+}
+
+async function handleRankCommand(interaction) {
+  const guild = interaction.guild;
+  const user = interaction.options.getUser('user') ?? interaction.user;
+  const users = levelState.guilds[guild.id] || {};
+  const xp = users[user.id]?.xp || 0;
+  const info = levelInfo(xp);
+
+  const ranked = Object.entries(users)
+    .filter(([, record]) => record && Number.isFinite(record.xp))
+    .sort((a, b) => b[1].xp - a[1].xp);
+  const rankIndex = ranked.findIndex(([id]) => id === user.id);
+  const rank = rankIndex === -1 ? ranked.length + 1 : rankIndex + 1;
+  const ratio = info.xpNeeded ? info.xpIntoLevel / info.xpNeeded : 0;
+
+  const embed = {
+    color: COLOR,
+    title: `📊 Rank — ${user.tag ?? user.username}`,
+    fields: [
+      { name: 'Level', value: `**${info.level}**`, inline: true },
+      { name: 'Rank', value: `#${rank} of ${Math.max(ranked.length, 1)}`, inline: true },
+      { name: 'Total XP', value: String(xp), inline: true },
+      {
+        name: 'Progress',
+        value: `${levelProgressBar(ratio)} **${info.xpIntoLevel} / ${info.xpNeeded} XP**`,
+      },
+    ],
+    footer: { text: 'Chat to earn XP • 60s cooldown between gains' },
+    timestamp: new Date().toISOString(),
+  };
+
+  const avatar = user.displayAvatarURL({ size: 128 });
+  if (avatar) embed.thumbnail = { url: avatar };
+
+  return interaction.reply({ embeds: [embed] });
+}
+
+async function handleLevelsCommand(interaction) {
+  const users = levelState.guilds[interaction.guild.id] || {};
+  const ranked = Object.entries(users)
+    .filter(([, record]) => record && Number.isFinite(record.xp) && record.xp > 0)
+    .sort((a, b) => b[1].xp - a[1].xp)
+    .slice(0, 10);
+
+  if (!ranked.length) {
+    return interaction.reply({
+      embeds: [textEmbed('No XP yet — chat in the server to start earning levels!')],
+    });
+  }
+
+  const lines = ranked.map(([userId, record], index) => {
+    const info = levelInfo(record.xp);
+    return `**${index + 1}.** <@${userId}> — **Level ${info.level}** (${record.xp} XP)`;
+  });
+
+  return interaction.reply({
+    embeds: [
+      {
+        color: 0xf1c40f,
+        title: '🏆 XP Leaderboard',
+        description: lines.join('\n'),
+        footer: { text: 'Top 10 by total XP' },
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// /setup: friendly starter template (channels, roles, ticket panel, level roles)
+// ---------------------------------------------------------------------------
+
+const SETUP_ROLE_TEMPLATES = [
+  {
+    key: 'admin',
+    name: 'Admin',
+    color: 0xe74c3c,
+    hoist: true,
+    mentionable: false,
+    permissions: [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.EmbedLinks,
+      PermissionFlagsBits.AttachFiles,
+      PermissionFlagsBits.AddReactions,
+      PermissionFlagsBits.ManageChannels,
+      PermissionFlagsBits.ManageMessages,
+      PermissionFlagsBits.KickMembers,
+      PermissionFlagsBits.BanMembers,
+      PermissionFlagsBits.ModerateMembers,
+      PermissionFlagsBits.ManageNicknames,
+      PermissionFlagsBits.Connect,
+      PermissionFlagsBits.Speak,
+      PermissionFlagsBits.MoveMembers,
+    ],
+  },
+  {
+    key: 'moderator',
+    name: 'Moderator',
+    color: 0x3498db,
+    hoist: true,
+    mentionable: false,
+    permissions: [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.EmbedLinks,
+      PermissionFlagsBits.AttachFiles,
+      PermissionFlagsBits.AddReactions,
+      PermissionFlagsBits.ManageMessages,
+      PermissionFlagsBits.KickMembers,
+      PermissionFlagsBits.ModerateMembers,
+      PermissionFlagsBits.ManageNicknames,
+      PermissionFlagsBits.Connect,
+      PermissionFlagsBits.Speak,
+      PermissionFlagsBits.MoveMembers,
+    ],
+  },
+  {
+    key: 'member',
+    name: 'Member',
+    color: 0x95a5a6,
+    hoist: false,
+    mentionable: true,
+    permissions: [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.EmbedLinks,
+      PermissionFlagsBits.AttachFiles,
+      PermissionFlagsBits.AddReactions,
+      PermissionFlagsBits.Connect,
+      PermissionFlagsBits.Speak,
+    ],
+  },
+];
+
+function setupPermissionBits(flags) {
+  return flags.reduce((bits, flag) => bits | BigInt(flag), 0n);
+}
+
+function findSetupChannel(guild, name, type) {
+  return (
+    guild.channels.cache.find(
+      (channel) => channel.type === type && channel.name.toLowerCase() === name.toLowerCase(),
+    ) || null
+  );
+}
+
+function setupPublicOverwrites(guild, { readOnly = false } = {}) {
+  const me = guild.members.me;
+  const everyone = guild.roles.everyone;
+  const allow = readOnly
+    ? [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AddReactions,
+      ]
+    : [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.AddReactions,
+      ];
+  const overwrite = { id: everyone.id, allow };
+  if (readOnly) overwrite.deny = [PermissionFlagsBits.SendMessages];
+
+  return [
+    overwrite,
+    {
+      id: me.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.EmbedLinks,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.ManageChannels,
+      ],
+    },
+  ];
+}
+
+function setupPrivateOverwrites(guild, roleIds, { readOnly = false } = {}) {
+  const me = guild.members.me;
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+  ];
+
+  for (const roleId of roleIds) {
+    const allow = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
+    const overwrite = { id: roleId, allow };
+    if (readOnly) {
+      overwrite.deny = [PermissionFlagsBits.SendMessages];
+    } else {
+      allow.push(
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.AddReactions,
+      );
+    }
+    overwrites.push(overwrite);
+  }
+
+  overwrites.push({
+    id: me.id,
+    allow: [
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.EmbedLinks,
+      PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.AttachFiles,
+      PermissionFlagsBits.ManageChannels,
+    ],
+  });
+  return overwrites;
+}
+
+function setupVoiceOverwrites(guild) {
+  const me = guild.members.me;
+  return [
+    {
+      id: guild.roles.everyone.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.Connect,
+        PermissionFlagsBits.Speak,
+      ],
+    },
+    {
+      id: me.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.Connect,
+        PermissionFlagsBits.Speak,
+        PermissionFlagsBits.ManageChannels,
+      ],
+    },
+  ];
+}
+
+async function ensureSetupRole(guild, template, summary) {
+  const existing = guild.roles.cache.find(
+    (role) => !role.managed && role.name.toLowerCase() === template.name.toLowerCase(),
+  );
+  if (existing) {
+    summary.roles.reused += 1;
+    return existing;
+  }
+
+  const me = guild.members.me;
+  let permissions = 0n;
+  if (template.permissions?.length) {
+    const wanted = setupPermissionBits(template.permissions);
+    const botBits = BigInt(me.permissions.bitfield);
+    permissions = wanted & botBits;
+  }
+
+  const role = await guild.roles.create({
+    name: template.name,
+    color: template.color,
+    hoist: Boolean(template.hoist),
+    mentionable: Boolean(template.mentionable),
+    permissions,
+    reason: 'Server setup',
+  });
+  summary.roles.created += 1;
+  return role;
+}
+
+async function runServerSetup(guild) {
+  const summary = {
+    categories: { created: 0, reused: 0 },
+    channels: { created: 0, reused: 0 },
+    roles: { created: 0, reused: 0 },
+    membersAssigned: 0,
+    errors: [],
+  };
+
+  const safe = async (label, fn) => {
+    try {
+      return await fn();
+    } catch (error) {
+      summary.errors.push(`${label}: ${error.message}`);
+      return null;
+    }
+  };
+
+  const existingSetup = guildSetup(guild.id);
+  const nextSetup = { ...existingSetup, guildId: guild.id };
+
+  const roleDefs = {};
+  for (const template of SETUP_ROLE_TEMPLATES) {
+    roleDefs[template.key] = await safe(`Role ${template.name}`, () =>
+      ensureSetupRole(guild, template, summary),
+    );
+  }
+
+  const levelRoleIds = { ...(existingSetup.levelRoleIds || {}) };
+  for (const template of config.levelRoles) {
+    const role = await safe(`Level role ${template.name}`, () =>
+      ensureSetupRole(
+        guild,
+        { name: template.name, color: template.color, hoist: false, mentionable: false },
+        summary,
+      ),
+    );
+    if (role) levelRoleIds[String(template.level)] = role.id;
+  }
+
+  const adminRole = roleDefs.admin;
+  const modRole = roleDefs.moderator;
+  const memberRole = roleDefs.member;
+  const staffRoleIds = [modRole?.id, adminRole?.id].filter(Boolean);
+
+  const ensureCategory = async (name, overwrites = []) => {
+    const existing = findSetupChannel(guild, name, ChannelType.GuildCategory);
+    if (existing) {
+      summary.categories.reused += 1;
+      return existing;
+    }
+    const category = await guild.channels.create({
+      name,
+      type: ChannelType.GuildCategory,
+      permissionOverwrites: overwrites.length ? overwrites : undefined,
+      reason: 'Server setup',
+    });
+    summary.categories.created += 1;
+    return category;
+  };
+
+  const ensureText = async (name, parentId, overwrites) => {
+    const existing = findSetupChannel(guild, name, ChannelType.GuildText);
+    if (existing) {
+      summary.channels.reused += 1;
+      return existing;
+    }
+    const channel = await guild.channels.create({
+      name,
+      type: ChannelType.GuildText,
+      parent: parentId,
+      permissionOverwrites: overwrites,
+      reason: 'Server setup',
+    });
+    summary.channels.created += 1;
+    return channel;
+  };
+
+  const ensureVoice = async (name, parentId) => {
+    const existing = findSetupChannel(guild, name, ChannelType.GuildVoice);
+    if (existing) {
+      summary.channels.reused += 1;
+      return existing;
+    }
+    const channel = await guild.channels.create({
+      name,
+      type: ChannelType.GuildVoice,
+      parent: parentId,
+      permissionOverwrites: setupVoiceOverwrites(guild),
+      reason: 'Server setup',
+    });
+    summary.channels.created += 1;
+    return channel;
+  };
+
+  const infoCat = await safe('Category Info', () => ensureCategory('📢 Info'));
+  const hangoutCat = await safe('Category Hangout', () => ensureCategory('💬 Hangout'));
+  const voiceCat = await safe('Category Voice', () => ensureCategory('🔊 Voice'));
+  const levelsCat = await safe('Category Levels', () => ensureCategory('✨ Levels'));
+  const modCat = await safe('Category Moderation', () =>
+    ensureCategory(
+      '🛡️ Moderation',
+      setupPrivateOverwrites(guild, staffRoleIds, { readOnly: false }),
+    ),
+  );
+  const ticketsCat = await safe('Category Tickets', () => ensureCategory('🎫 Tickets'));
+
+  const publicReadOnly = () => setupPublicOverwrites(guild, { readOnly: true });
+  const publicNormal = () => setupPublicOverwrites(guild, { readOnly: false });
+  const privateNormal = () => setupPrivateOverwrites(guild, staffRoleIds, { readOnly: false });
+  const privateReadOnly = () => setupPrivateOverwrites(guild, staffRoleIds, { readOnly: true });
+
+  const texts = [
+    ['announcements', infoCat, publicReadOnly()],
+    ['rules', infoCat, publicReadOnly()],
+    ['welcome', infoCat, publicReadOnly()],
+    ['chat', hangoutCat, publicNormal()],
+    ['media', hangoutCat, publicNormal()],
+    ['memes', hangoutCat, publicNormal()],
+    ['introductions', hangoutCat, publicNormal()],
+    ['level-up', levelsCat, publicReadOnly()],
+    ['staff-chat', modCat, privateNormal()],
+    ['mod-logs', modCat, privateReadOnly()],
+    ['create-a-ticket', ticketsCat, publicReadOnly()],
+  ];
+  const voices = [
+    ['General', voiceCat],
+    ['Gaming', voiceCat],
+    ['AFK', voiceCat],
+  ];
+
+  const channels = {};
+  for (const [name, parent, overwrites] of texts) {
+    channels[name] = await safe(`Channel #${name}`, () =>
+      ensureText(name, parent?.id, overwrites),
+    );
+  }
+  for (const [name, parent] of voices) {
+    channels[name] = await safe(`Voice ${name}`, () => ensureVoice(name, parent?.id));
+  }
+
+  if (channels.welcome) nextSetup.welcomeChannelId = channels.welcome.id;
+  if (channels['level-up']) nextSetup.levelChannelId = channels['level-up'].id;
+  if (channels['mod-logs']) {
+    nextSetup.modLogChannelId = channels['mod-logs'].id;
+    nextSetup.ticketLogChannelId = channels['mod-logs'].id;
+  }
+  if (channels['create-a-ticket']) {
+    nextSetup.ticketPanelChannelId = channels['create-a-ticket'].id;
+  }
+  if (ticketsCat) nextSetup.ticketCategoryId = ticketsCat.id;
+  if (staffRoleIds.length) {
+    nextSetup.staffRoleIds = staffRoleIds;
+    nextSetup.ticketStaffRoleId = modRole?.id || adminRole?.id || staffRoleIds[0];
+  }
+  if (memberRole) nextSetup.memberRoleId = memberRole.id;
+  if (Object.keys(levelRoleIds).length) nextSetup.levelRoleIds = levelRoleIds;
+
+  setupState.guilds[guild.id] = nextSetup;
+  saveSetupState();
+
+  // Post the ticket panel once into #create-a-ticket.
+  if (channels['create-a-ticket'] && !nextSetup.panelPosted) {
+    await safe('Ticket panel', async () => {
+      await channels['create-a-ticket'].send(ticketPanelPayload());
+      nextSetup.panelPosted = true;
+      saveSetupState();
+    });
+  }
+
+  // Give existing friends the Member role (new joins get it automatically).
+  if (memberRole && guild.members.me.roles.highest.position > memberRole.position) {
+    for (const member of guild.members.cache.values()) {
+      if (member.user.bot || member.roles.cache.has(memberRole.id)) continue;
+      try {
+        await member.roles.add(memberRole, 'Server setup: Member role');
+        summary.membersAssigned += 1;
+      } catch {
+        // Missing permission for one member shouldn't stop setup.
+      }
+    }
+  }
+
+  return summary;
+}
+
+async function handleSetupCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Setup only works inside a server.');
+  if (!hasGuildPermission(interaction.member, guild, PermissionFlagsBits.Administrator)) {
+    return respond(interaction, 'Only server admins can run setup.');
+  }
+
+  const me = guild.members.me;
+  if (
+    !me ||
+    !me.permissions.has(PermissionFlagsBits.ManageChannels) ||
+    !me.permissions.has(PermissionFlagsBits.ManageRoles)
+  ) {
+    return respond(
+      interaction,
+      'I need **Manage Channels** and **Manage Roles** to run setup. Re-invite me with the updated link if needed.',
+    );
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+  let summary;
+  try {
+    summary = await runServerSetup(guild);
+  } catch (error) {
+    console.error('Server setup failed:', error);
+    return interaction.editReply({
+      embeds: [textEmbed('Setup failed before it could finish. Check my permissions and try again.')],
+    });
+  }
+
+  const lines = [
+    `**Categories:** ${summary.categories.created} created, ${summary.categories.reused} reused`,
+    `**Channels:** ${summary.channels.created} created, ${summary.channels.reused} reused`,
+    `**Roles:** ${summary.roles.created} created, ${summary.roles.reused} reused`,
+    summary.membersAssigned
+      ? `**Existing members given Member:** ${summary.membersAssigned}`
+      : null,
+    '',
+    'Next: give **Admin** or **Moderator** to the friends who need it. New members get **Member** automatically; chat to earn XP and level roles.',
+    summary.errors.length
+      ? `\n⚠️ **Warnings:**\n${summary.errors
+          .slice(0, 5)
+          .map((error) => `• ${error}`)
+          .join('\n')}`
+      : '✅ Finished with no errors.',
+  ].filter(Boolean);
+
+  return interaction.editReply({
+    embeds: [
+      textEmbed(lines.join('\n'), {
+        title: '🛠️ Server setup complete',
+        timestamp: new Date().toISOString(),
+      }),
+    ],
+  });
+}
+
+async function handleMemberJoin(member) {
+  if (member.user.bot) return;
+  const setup = guildSetup(member.guild.id);
+  if (setup.memberRoleId) {
+    const role = member.guild.roles.cache.get(setup.memberRoleId);
+    const me = member.guild.members.me;
+    if (
+      role &&
+      !member.roles.cache.has(role.id) &&
+      (!me || me.roles.highest.position > role.position)
+    ) {
+      await member
+        .roles.add(role, 'Member role')
+        .catch((error) => console.warn('Could not add the Member role:', error.message));
+    }
+  }
+  await handleWelcome(member);
+}
+
+// ---------------------------------------------------------------------------
 // Client setup and handlers
 // ---------------------------------------------------------------------------
 
@@ -709,6 +2524,29 @@ function warnMembersIntent() {
   );
 }
 
+const PRESENCE_STATUSES = new Set(['online', 'idle', 'dnd', 'invisible']);
+const PRESENCE_ACTIVITY_TYPES = {
+  playing: ActivityType.Playing,
+  watching: ActivityType.Watching,
+  listening: ActivityType.Listening,
+  competing: ActivityType.Competing,
+  custom: ActivityType.Custom,
+};
+
+function buildPresence() {
+  const rawStatus = String(config.presence.status || '').trim().toLowerCase();
+  const status = PRESENCE_STATUSES.has(rawStatus) ? rawStatus : 'online';
+
+  const rawType = String(config.presence.activityType || '').trim().toLowerCase();
+  const type = PRESENCE_ACTIVITY_TYPES[rawType] ?? ActivityType.Watching;
+
+  const text = String(config.presence.activityText || '').trim().slice(0, 128) || 'over the server';
+  const activity = { type, name: text };
+  if (type === ActivityType.Custom) activity.state = text;
+
+  return { status, activities: [activity] };
+}
+
 function warnContentIntent() {
   console.warn(
     'Message Content intent is not enabled in the Developer Portal — auto-replies are off.',
@@ -719,12 +2557,9 @@ function registerClientHandlers(candidate) {
   candidate.once(Events.ClientReady, async (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag} (${readyClient.user.id})`);
 
-    Promise.resolve(
-      readyClient.user.setPresence({
-        status: 'online',
-        activities: [{ type: ActivityType.Listening, name: '/help' }],
-      }),
-    ).catch((error) => console.warn('Could not set presence:', error.message));
+    Promise.resolve(readyClient.user.setPresence(buildPresence())).catch((error) =>
+      console.warn('Could not set presence:', error.message),
+    );
 
     try {
       await registerCommands(readyClient);
@@ -741,11 +2576,13 @@ function registerClientHandlers(candidate) {
   candidate.on(Events.Warn, (warning) => console.warn('Client warning:', warning));
 
   candidate.on(Events.GuildMemberAdd, (member) => {
-    handleWelcome(member).catch((error) => console.error('Welcome handler failed:', error));
+    handleMemberJoin(member).catch((error) => console.error('Welcome handler failed:', error));
   });
 
   candidate.on(Events.MessageCreate, (message) => {
     handleAutoReply(message).catch((error) => console.error('Auto-reply failed:', error));
+    handlePrefixCommand(message).catch((error) => console.error('Prefix command failed:', error));
+    handleLevelMessage(message).catch((error) => console.error('Level handler failed:', error));
   });
 
   candidate.on(Events.ChannelDelete, (channel) => {
@@ -830,6 +2667,27 @@ function registerClientHandlers(candidate) {
                       'Inside a ticket: **Claim ticket** / **Close ticket** buttons',
                     ].join('\n'),
                   },
+                  {
+                    name: 'Moderation',
+                    value: [
+                      '`/moderate` — warn, warnings, clearwarns, timeout, untimeout, kick, ban, unban, purge, slowmode, lock, unlock',
+                      'Prefix: `p!`, `P!`, `p`, `P` — e.g. `p!warn @user reason`',
+                    ].join('\n'),
+                  },
+                  {
+                    name: 'Levels',
+                    value: [
+                      '`/rank [user]` — level, XP, and rank',
+                      '`/levels` — top 10 XP leaderboard',
+                      'Chat to earn XP; level roles are assigned automatically',
+                    ].join('\n'),
+                  },
+                  {
+                    name: 'Server setup',
+                    value: [
+                      '`/setup` — create friendly starter channels, roles, and ticket panel *(Admin)*',
+                    ].join('\n'),
+                  },
                 ],
                 footer: { text: `Starter Bot v${BOT_VERSION}` },
               },
@@ -878,6 +2736,22 @@ function registerClientHandlers(candidate) {
 
         case 'ticketpanel':
           await handleTicketPanel(interaction);
+          break;
+
+        case 'setup':
+          await handleSetupCommand(interaction);
+          break;
+
+        case 'moderate':
+          await handleModerateCommand(interaction);
+          break;
+
+        case 'rank':
+          await handleRankCommand(interaction);
+          break;
+
+        case 'levels':
+          await handleLevelsCommand(interaction);
           break;
 
         case 'version': {
@@ -940,6 +2814,9 @@ async function start() {
   }
 
   loadTicketState();
+  loadSetupState();
+  loadModerationState();
+  loadLevels();
 
   const plans = [
     { members: true, content: true },

@@ -58,6 +58,9 @@ Copy `.env.example` to `.env` and fill in:
 | `DISCORD_TOKEN` | Yes | Bot token from the Developer Portal |
 | `CLIENT_ID` | Yes | `1583443029245825064` |
 | `GUILD_ID` | Recommended | `1583440654695010378` — registers commands instantly in this server |
+| `BOT_STATUS` | Optional | `online` (default), `idle`, `dnd`, or `invisible` |
+| `BOT_ACTIVITY_TYPE` | Optional | `watching` (default), `playing`, `listening`, `competing`, or `custom` |
+| `BOT_ACTIVITY_TEXT` | Optional | Text after the verb (default `over the server` → “Watching over the server”) |
 | `WELCOME_CHANNEL_ID` | Optional | Channel for welcome messages |
 | `WELCOME_MESSAGE` | Optional | Welcome text |
 | `TICKET_PANEL_CHANNEL_ID` | Optional | Where `/ticketpanel` posts (defaults to the current channel) |

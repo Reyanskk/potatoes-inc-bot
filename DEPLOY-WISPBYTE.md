@@ -33,6 +33,9 @@ In **Startup / Server Configuration**, add:
 | `DISCORD_TOKEN` | the bot token (reset it in the Developer Portal and paste the new one here) |
 | `CLIENT_ID` | `1583443029245825064` |
 | `GUILD_ID` | `1583440654695010378` |
+| `BOT_STATUS` | optional — `online` (default), `idle`, `dnd`, `invisible` |
+| `BOT_ACTIVITY_TYPE` | optional — `watching` (default), `playing`, `listening`, `competing`, `custom` |
+| `BOT_ACTIVITY_TEXT` | optional — default `over the server` shows “Watching over the server” |
 | `WELCOME_CHANNEL_ID` | optional — welcome channel |
 | `TICKET_PANEL_CHANNEL_ID` | optional — where the panel should post |
 | `TICKET_CATEGORY_ID` | optional — category for ticket channels |
