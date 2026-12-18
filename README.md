@@ -21,10 +21,35 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/ping` | Roundtrip and WebSocket latency |
 | `/help` | List the available commands |
 | `/serverinfo` | Server name, members, owner, roles, creation date, boosts |
+| `/whois [user]` | User info card: username, ID, nickname, timestamps, roles, highest role, timeout |
 | `/addrole user role` | Give a member a role *(requires Manage Roles)* |
 | `/removerole user role` | Remove a role from a member *(requires Manage Roles)* |
+| `/moderate …` | Warn / warnings / clearwarns / timeout / untimeout / kick / ban / unban / purge / slowmode / lock / unlock (also prefix `p!`, `P!`, `p`, `P`) |
+| `/rank [user]` | Level, XP progress, and XP rank |
+| `/levels` | Top 10 members by XP |
+| `/makequote text [user]` | Turn a line into a quote-bot style PNG card and save it |
+| `/quote [id] [user]` | Show a saved quote (random, by number, or by author) |
+| `/setup` | One-time friends-server setup: channels, roles, ticket panel, level roles. Removes itself after a clean run *(Admin)* |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
 | `/version` | Bot version, uptime, discord.js/Node versions |
+
+### Quotes
+
+`/makequote` renders a 1200×630 PNG quote card (dark gradient, potato mascot, right-aligned quote, `- name`, `@username`, watermark) using `@napi-rs/canvas` and bundled Poppins fonts, saves the quote to `data/quotes.json`, and posts it. `/quote` shows a random saved quote, `/quote id:3` a specific one, or `/quote user:@name` a random quote by that member. If the image renderer cannot load, it falls back to an embed.
+
+### Moderation
+
+- Prefix commands work with `p!`, `P!`, `p`, `P` — e.g. `p!warn @user reason`, `P timeout @user 10m`, `P!ban @user`, `p!purge 25`, `p!slowmode 10s`, `p!lock`, `p!unlock`, `p!unban <id>`, `p!help`.
+- Slash equivalents live under `/moderate`.
+- Actions log to `MOD_LOG_CHANNEL_ID` (or the `#mod-logs` channel created by `/setup`) and DM the target when possible.
+
+### Levels
+
+Chatting earns 15–25 XP with a 60-second cooldown. `/setup` creates `Level 5/10/20/30/50` roles and `#level-up`; the matching role is assigned automatically on level up.
+
+### `/setup` (one-time)
+
+Run by a server admin. Creates categories/channels (`#announcements`, `#rules`, `#welcome`, `#chat`, `#media`, `#memes`, `#introductions`, `#level-up`, `#staff-chat`, `#mod-logs`, `#create-a-ticket`, voice `General`, `Gaming`, `AFK`), roles (`Admin`, `Moderator`, `Member`, level roles), gives existing humans the Member role, and posts the ticket panel. After a clean run it marks the server complete and re-registers the server's slash commands **without `/setup`**, so it only runs once. If setup had warnings/errors it stays available so you can re-run it to finish.
 
 ### Tickets
 

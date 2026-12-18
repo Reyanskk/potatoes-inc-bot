@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-COPY index.js config.js ./
+COPY index.js config.js quote-image.js ./
+COPY assets ./assets
 
 CMD ["node", "index.js"]

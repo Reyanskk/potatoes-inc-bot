@@ -10,6 +10,7 @@ const {
   ActivityType,
   ButtonStyle,
   ComponentType,
+  AttachmentBuilder,
   version: discordJsVersion,
 } = require('discord.js');
 const path = require('path');
@@ -128,6 +129,12 @@ const commands = [
   new SlashCommandBuilder()
     .setName('serverinfo')
     .setDescription('Show information about this server'),
+  new SlashCommandBuilder()
+    .setName('whois')
+    .setDescription('Show information about a member')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('The member (defaults to you)'),
+    ),
   new SlashCommandBuilder()
     .setName('addrole')
     .setDescription('Give a member a role')
@@ -283,7 +290,7 @@ const commands = [
     ),
   new SlashCommandBuilder()
     .setName('setup')
-    .setDescription('Create starter channels, roles, and post the ticket panel (Admin only)')
+    .setDescription('One-time setup: create starter channels, roles, and ticket panel (Admin)')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder()
     .setName('rank')
@@ -292,6 +299,24 @@ const commands = [
       option.setName('user').setDescription('The member (defaults to you)'),
     ),
   new SlashCommandBuilder().setName('levels').setDescription('Top 10 members by XP'),
+  new SlashCommandBuilder()
+    .setName('makequote')
+    .setDescription('Turn a line into a saved quote card')
+    .addStringOption((option) =>
+      option.setName('text').setDescription('What was said').setRequired(true).setMaxLength(1000),
+    )
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Who said it (defaults to you)'),
+    ),
+  new SlashCommandBuilder()
+    .setName('quote')
+    .setDescription('Show a saved quote card')
+    .addIntegerOption((option) =>
+      option.setName('id').setDescription('Quote number').setMinValue(1),
+    )
+    .addUserOption((option) =>
+      option.setName('user').setDescription('Random quote said by this member'),
+    ),
   new SlashCommandBuilder()
     .setName('ticketpanel')
     .setDescription('Post the ticket panel (Create Ticket button)')
@@ -303,6 +328,18 @@ const commands = [
 
 const rest = new REST().setToken(config.token);
 
+function guildCommandsFor(guildId) {
+  const completed = Boolean(guildSetup(guildId).setupComplete);
+  return completed ? commands.filter((command) => command.name !== 'setup') : commands;
+}
+
+async function syncGuildCommands(readyClient, guildId) {
+  const appId = config.clientId || readyClient.user.id;
+  const body = guildCommandsFor(guildId);
+  await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
+  return body.length;
+}
+
 async function registerCommands(readyClient) {
   const appId = config.clientId || readyClient.user.id;
   if (config.guildId) {
@@ -312,10 +349,8 @@ async function registerCommands(readyClient) {
       );
       return;
     }
-    await rest.put(Routes.applicationGuildCommands(appId, config.guildId), {
-      body: commands,
-    });
-    console.log(`Registered ${commands.length} slash commands in guild ${config.guildId}`);
+    const count = await syncGuildCommands(readyClient, config.guildId);
+    console.log(`Registered ${count} slash commands in guild ${config.guildId}`);
     return;
   }
 
@@ -2428,12 +2463,27 @@ async function runServerSetup(guild) {
     }
   }
 
+  // One-time setup: once it finishes cleanly, mark the server complete so
+  // /setup is removed from this server's command list.
+  if (!summary.errors.length) {
+    nextSetup.setupComplete = true;
+    nextSetup.setupCompletedAt = Date.now();
+    setupState.guilds[guild.id] = nextSetup;
+    saveSetupState();
+  }
+
   return summary;
 }
 
 async function handleSetupCommand(interaction) {
   const guild = interaction.guild;
   if (!guild) return respond(interaction, 'Setup only works inside a server.');
+  if (guildSetup(guild.id).setupComplete) {
+    return respond(
+      interaction,
+      'Setup has already been completed for this server. `/setup` is one-time and gets removed after it runs.',
+    );
+  }
   if (!hasGuildPermission(interaction.member, guild, PermissionFlagsBits.Administrator)) {
     return respond(interaction, 'Only server admins can run setup.');
   }
@@ -2478,7 +2528,7 @@ async function handleSetupCommand(interaction) {
       : '✅ Finished with no errors.',
   ].filter(Boolean);
 
-  return interaction.editReply({
+  await interaction.editReply({
     embeds: [
       textEmbed(lines.join('\n'), {
         title: '🛠️ Server setup complete',
@@ -2486,6 +2536,24 @@ async function handleSetupCommand(interaction) {
       }),
     ],
   });
+
+  // /setup runs once: remove it from Discord after a clean run.
+  if (guildSetup(guild.id).setupComplete) {
+    try {
+      if (config.guildId) {
+        const count = await syncGuildCommands(interaction.client, guild.id);
+        console.log(`/setup completed; /setup removed (${count} commands remain).`);
+      } else {
+        const appId = config.clientId || interaction.client.user.id;
+        await rest.put(Routes.applicationCommands(appId), {
+          body: commands.filter((command) => command.name !== 'setup'),
+        });
+        console.log('/setup completed; /setup removed from global commands.');
+      }
+    } catch (error) {
+      console.warn('Could not remove the /setup command:', error.message);
+    }
+  }
 }
 
 async function handleMemberJoin(member) {
@@ -2505,6 +2573,275 @@ async function handleMemberJoin(member) {
     }
   }
   await handleWelcome(member);
+}
+
+// ---------------------------------------------------------------------------
+// /whois: user information card
+// ---------------------------------------------------------------------------
+
+async function handleWhoisCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'User info only works inside a server.');
+
+  const user = interaction.options.getUser('user') ?? interaction.user;
+  await interaction.deferReply();
+
+  const member = await guild.members.fetch(user.id).catch(() => null);
+  const createdTs = Math.floor(user.createdTimestamp / 1000);
+  const fields = [
+    { name: 'Username', value: user.tag ?? user.username, inline: true },
+    { name: 'User ID', value: user.id, inline: true },
+    { name: 'Bot', value: user.bot ? 'Yes' : 'No', inline: true },
+  ];
+
+  if (!member) {
+    fields.push({ name: 'Member', value: 'Not in this server', inline: true });
+  } else {
+    if (member.nickname) {
+      fields.push({ name: 'Nickname', value: member.nickname, inline: true });
+    }
+    if (guild.ownerId === member.id) {
+      fields.push({ name: 'Server owner', value: 'Yes', inline: true });
+    }
+    fields.push({
+      name: 'Account created',
+      value: `<t:${createdTs}:F>\n(<t:${createdTs}:R>)`,
+    });
+    if (member.joinedTimestamp) {
+      const joinedTs = Math.floor(member.joinedTimestamp / 1000);
+      fields.push({
+        name: 'Joined server',
+        value: `<t:${joinedTs}:F>\n(<t:${joinedTs}:R>)`,
+      });
+    }
+    if (typeof member.isCommunicationDisabled === 'function' && member.isCommunicationDisabled()) {
+      const until = member.communicationDisabledUntilTimestamp;
+      fields.push({
+        name: 'Timed out',
+        value: until ? `Until <t:${Math.floor(until / 1000)}:f>` : 'Yes',
+      });
+    }
+  }
+
+  if (member) {
+    const roles = [...member.roles.cache.values()]
+      .filter((role) => role.id !== guild.id)
+      .sort((a, b) => b.position - a.position);
+    const shown = roles.slice(0, 25).map((role) => `<@&${role.id}>`);
+    if (roles.length > shown.length) shown.push(`+${roles.length - shown.length} more`);
+    fields.push({
+      name: `Roles (${roles.length})`,
+      value: shown.length ? shown.join(' ') : 'No roles',
+    });
+    const highest = member.roles.highest;
+    if (highest && highest.id !== guild.id) {
+      fields.push({ name: 'Highest role', value: `<@&${highest.id}>`, inline: true });
+    }
+  } else {
+    fields.push({
+      name: 'Account created',
+      value: `<t:${createdTs}:F>\n(<t:${createdTs}:R>)`,
+    });
+  }
+
+  const embed = {
+    color: COLOR,
+    title: `👤 ${user.displayName ?? user.username}`,
+    fields,
+    footer: { text: `Requested by ${interaction.user.tag ?? interaction.user.username}` },
+    timestamp: new Date().toISOString(),
+  };
+  const avatar = user.displayAvatarURL({ size: 256 });
+  if (avatar) embed.thumbnail = { url: avatar };
+
+  return interaction.editReply({
+    embeds: [embed],
+    allowedMentions: { parse: [] },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Quotes: /makequote and /quote (saved quote cards, quote-bot style)
+// ---------------------------------------------------------------------------
+
+const QUOTE_STATE_FILE = path.join(config.dataDir, 'quotes.json');
+const quoteState = { quotes: [] };
+
+function loadQuotes() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(QUOTE_STATE_FILE, 'utf8'));
+    quoteState.quotes = Array.isArray(raw.quotes)
+      ? raw.quotes.filter(
+          (quote) =>
+            quote &&
+            quote.guildId &&
+            Number.isFinite(quote.id) &&
+            typeof quote.text === 'string' &&
+            quote.text.trim(),
+        )
+      : [];
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the quote state:', error.message);
+    }
+  }
+}
+
+function saveQuotes() {
+  try {
+    fs.mkdirSync(path.dirname(QUOTE_STATE_FILE), { recursive: true });
+    if (quoteState.quotes.length > 20_000) {
+      quoteState.quotes = quoteState.quotes.slice(-20_000);
+    }
+    fs.writeFileSync(QUOTE_STATE_FILE, JSON.stringify(quoteState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the quote state:', error.message);
+  }
+}
+
+function nextQuoteId(guildId) {
+  return quoteState.quotes
+    .filter((quote) => quote.guildId === guildId)
+    .reduce((highest, quote) => Math.max(highest, quote.id), 0) + 1;
+}
+
+function quotedText(text) {
+  return String(text)
+    .split(/\r?\n/)
+    .map((line) => `> ${line}`)
+    .join('\n');
+}
+
+function quoteEmbed(quote, authorUser = null) {
+  const embed = {
+    color: COLOR,
+    author: { name: `💬 Quote #${quote.id}` },
+    description: quotedText(quote.text),
+    fields: [
+      { name: 'Said by', value: `<@${quote.authorId}>`, inline: true },
+      { name: 'Saved by', value: `<@${quote.createdBy}>`, inline: true },
+    ],
+    footer: { text: 'Saved for the server' },
+    timestamp: new Date(quote.createdAt).toISOString(),
+  };
+  const avatar = authorUser?.displayAvatarURL?.({ size: 128 });
+  if (avatar) embed.thumbnail = { url: avatar };
+  return embed;
+}
+
+let quoteImageRenderer;
+function getQuoteImageRenderer() {
+  if (quoteImageRenderer !== undefined) return quoteImageRenderer;
+  try {
+    quoteImageRenderer = require('./quote-image').renderQuoteImage;
+  } catch (error) {
+    console.warn('Quote image renderer unavailable, using embed fallback:', error.message);
+    quoteImageRenderer = false;
+  }
+  return quoteImageRenderer;
+}
+
+async function buildQuoteReply(interaction, quote) {
+  let authorMember = null;
+  let authorUser = null;
+  try {
+    authorMember = await interaction.guild.members.fetch(quote.authorId);
+    authorUser = authorMember.user;
+  } catch {
+    authorUser = await interaction.client.users.fetch(quote.authorId).catch(() => null);
+  }
+
+  const authorName =
+    authorMember?.displayName || authorUser?.displayName || authorUser?.username || 'Unknown';
+  const authorUsername = authorUser?.username || 'unknown';
+  const render = getQuoteImageRenderer();
+
+  if (render) {
+    try {
+      const buffer = render({
+        text: quote.text,
+        authorName,
+        authorUsername,
+        quoteId: quote.id,
+        watermark: `Potatoes INC. • Quote #${quote.id}`,
+      });
+      const fileName = `quote-${quote.id}.png`;
+      return {
+        files: [new AttachmentBuilder(buffer, { name: fileName })],
+        embeds: [
+          {
+            color: COLOR,
+            image: { url: `attachment://${fileName}` },
+            footer: { text: `Quote #${quote.id} • /quote ${quote.id}` },
+          },
+        ],
+        allowedMentions: { parse: [] },
+      };
+    } catch (error) {
+      console.warn('Could not render the quote image:', error.message);
+    }
+  }
+
+  return {
+    embeds: [quoteEmbed(quote, authorUser)],
+    allowedMentions: { parse: [] },
+  };
+}
+
+async function handleMakeQuoteCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Quotes only work inside a server.');
+
+  const text = String(interaction.options.getString('text', true) || '').trim();
+  if (!text) return respond(interaction, 'Write something to quote first.');
+  const author = interaction.options.getUser('user') ?? interaction.user;
+
+  const quote = {
+    id: nextQuoteId(guild.id),
+    guildId: guild.id,
+    text: text.slice(0, 1000),
+    authorId: author.id,
+    createdBy: interaction.user.id,
+    createdAt: Date.now(),
+    channelId: interaction.channelId,
+  };
+  quoteState.quotes.push(quote);
+  saveQuotes();
+
+  await interaction.deferReply();
+  const payload = await buildQuoteReply(interaction, quote);
+  return interaction.editReply(payload);
+}
+
+async function handleQuoteCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Quotes only work inside a server.');
+
+  const guildQuotes = quoteState.quotes.filter((quote) => quote.guildId === guild.id);
+  if (!guildQuotes.length) {
+    return respond(interaction, 'No quotes saved yet — add one with `/makequote`.');
+  }
+
+  const id = interaction.options.getInteger('id');
+  const user = interaction.options.getUser('user');
+  let quote;
+
+  if (id !== null && id !== undefined) {
+    quote = guildQuotes.find((entry) => entry.id === id);
+    if (!quote) return respond(interaction, `Quote **#${id}** was not found in this server.`);
+  } else if (user) {
+    const matching = guildQuotes.filter((entry) => entry.authorId === user.id);
+    if (!matching.length) {
+      return respond(interaction, `No quotes from <@${user.id}> yet.`);
+    }
+    quote = matching[Math.floor(Math.random() * matching.length)];
+  } else {
+    quote = guildQuotes[Math.floor(Math.random() * guildQuotes.length)];
+  }
+
+  await interaction.deferReply();
+  const payload = await buildQuoteReply(interaction, quote);
+  return interaction.editReply(payload);
 }
 
 // ---------------------------------------------------------------------------
@@ -2650,6 +2987,7 @@ function registerClientHandlers(candidate) {
                     value: [
                       '`/ping` — check the bot latency',
                       '`/serverinfo` — server details',
+                      '`/whois [user]` — user info card',
                       '`/version` — bot version and uptime',
                     ].join('\n'),
                   },
@@ -2683,9 +3021,16 @@ function registerClientHandlers(candidate) {
                     ].join('\n'),
                   },
                   {
+                    name: 'Quotes',
+                    value: [
+                      '`/makequote text [user]` — turn a line into a quote card image',
+                      '`/quote [id] [user]` — show a saved quote image',
+                    ].join('\n'),
+                  },
+                  {
                     name: 'Server setup',
                     value: [
-                      '`/setup` — create friendly starter channels, roles, and ticket panel *(Admin)*',
+                      '`/setup` — one-time friends-server setup (channels, roles, ticket panel); removes itself after running *(Admin)*',
                     ].join('\n'),
                   },
                 ],
@@ -2726,6 +3071,10 @@ function registerClientHandlers(candidate) {
           break;
         }
 
+        case 'whois':
+          await handleWhoisCommand(interaction);
+          break;
+
         case 'addrole':
           await handleRoleCommand(interaction, 'add');
           break;
@@ -2752,6 +3101,14 @@ function registerClientHandlers(candidate) {
 
         case 'levels':
           await handleLevelsCommand(interaction);
+          break;
+
+        case 'makequote':
+          await handleMakeQuoteCommand(interaction);
+          break;
+
+        case 'quote':
+          await handleQuoteCommand(interaction);
           break;
 
         case 'version': {
@@ -2817,6 +3174,7 @@ async function start() {
   loadSetupState();
   loadModerationState();
   loadLevels();
+  loadQuotes();
 
   const plans = [
     { members: true, content: true },
