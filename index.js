@@ -2508,12 +2508,24 @@ async function buildQuoteReply(interaction, quote) {
 
   if (render) {
     try {
-      const buffer = render({
+      let avatarBuffer = null;
+      if (authorUser) {
+        try {
+          const avatarUrl = authorUser.displayAvatarURL({ extension: 'png', size: 512 });
+          const response = await fetch(avatarUrl);
+          if (response.ok) avatarBuffer = Buffer.from(await response.arrayBuffer());
+        } catch (error) {
+          console.warn('Could not download the quote avatar:', error.message);
+        }
+      }
+
+      const buffer = await render({
         text: quote.text,
         authorName,
         authorUsername,
         quoteId: quote.id,
         watermark: `Potatoes INC. • Quote #${quote.id}`,
+        avatar: avatarBuffer,
       });
       const fileName = `quote-${quote.id}.png`;
       return {

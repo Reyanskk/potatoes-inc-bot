@@ -58,7 +58,7 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 
 1. Start the server.
 2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered 7 slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.1.1**.
+3. Run `/version` in the new server — it should show **v1.1.2**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Set the optional ticket/welcome variables and restart after adding them.
 

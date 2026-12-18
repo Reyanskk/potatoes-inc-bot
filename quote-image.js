@@ -3,7 +3,7 @@
 // right-aligned quote + attribution on the right, watermark bottom-right.
 
 const path = require('path');
-const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
+const { createCanvas, GlobalFonts, loadImage } = require('@napi-rs/canvas');
 
 const WIDTH = 1200;
 const HEIGHT = 630;
@@ -130,7 +130,18 @@ function drawBackground(ctx) {
   ctx.fillRect(0, 0, 620, HEIGHT);
 }
 
-function drawMascot(ctx) {
+function drawCoverImage(ctx, image, x, y, width, height) {
+  const iw = image.width || image.naturalWidth || 1;
+  const ih = image.height || image.naturalHeight || 1;
+  const scale = Math.max(width / iw, height / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  const dx = x + (width - dw) / 2;
+  const dy = y + (height - dh) / 2;
+  ctx.drawImage(image, dx, dy, dw, dh);
+}
+
+function drawMascot(ctx, avatarImage = null) {
   ctx.save();
   ctx.translate(0, -12);
   ctx.lineJoin = 'round';
@@ -195,35 +206,67 @@ function drawMascot(ctx) {
   ctx.fill();
   ctx.restore();
 
-  // Eyes.
-  ctx.fillStyle = ink;
-  ctx.beginPath();
-  ctx.ellipse(198, 368, 11, 15, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(286, 368, 11, 15, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Face: use the quoted member's profile picture when available, clipped
+  // into a round face inside the potato; otherwise draw the default face.
+  if (avatarImage) {
+    const faceX = 240;
+    const faceY = 390;
+    const faceRadius = 102;
 
-  // Cat-like "w" smile.
-  ctx.beginPath();
-  ctx.moveTo(192, 414);
-  ctx.quadraticCurveTo(218, 456, 240, 426);
-  ctx.quadraticCurveTo(262, 456, 288, 414);
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.fillStyle = '#dcdcdc';
+    ctx.fillRect(faceX - faceRadius, faceY - faceRadius, faceRadius * 2, faceRadius * 2);
+    drawCoverImage(
+      ctx,
+      avatarImage,
+      faceX - faceRadius,
+      faceY - faceRadius,
+      faceRadius * 2,
+      faceRadius * 2,
+    );
+    ctx.restore();
 
-  // Tiny blush marks.
-  ctx.save();
-  ctx.globalAlpha = 0.28;
-  ctx.fillStyle = '#7a7a7a';
-  ctx.beginPath();
-  ctx.ellipse(156, 414, 18, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(328, 414, 18, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+    // Ink ring around the avatar to match the line-art style.
+    ctx.beginPath();
+    ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+  } else {
+    // Eyes.
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.ellipse(198, 368, 11, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(286, 368, 11, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cat-like "w" smile.
+    ctx.beginPath();
+    ctx.moveTo(192, 414);
+    ctx.quadraticCurveTo(218, 456, 240, 426);
+    ctx.quadraticCurveTo(262, 456, 288, 414);
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+
+    // Tiny blush marks.
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = '#7a7a7a';
+    ctx.beginPath();
+    ctx.ellipse(156, 414, 18, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(328, 414, 18, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Left arm (bent, like the reference art).
   ctx.beginPath();
@@ -265,14 +308,30 @@ function cleanText(value) {
     .trim();
 }
 
-function renderQuoteImage({ text, authorName, authorUsername, quoteId, watermark }) {
+async function renderQuoteImage({
+  text,
+  authorName,
+  authorUsername,
+  quoteId,
+  watermark,
+  avatar = null,
+}) {
   ensureFonts();
+
+  let avatarImage = null;
+  if (avatar) {
+    try {
+      avatarImage = await loadImage(avatar);
+    } catch (error) {
+      console.warn('Could not load the quote avatar image:', error.message);
+    }
+  }
 
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
 
   drawBackground(ctx);
-  drawMascot(ctx);
+  drawMascot(ctx, avatarImage);
 
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
