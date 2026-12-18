@@ -29,7 +29,6 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/levels` | Top 10 members by XP |
 | `/makequote text [user]` | Turn a line into a quote-bot style PNG card and save it |
 | `/quote [id] [user]` | Show a saved quote (random, by number, or by author) |
-| `/setup` | One-time friends-server setup: channels, roles, ticket panel, level roles. Removes itself after a clean run *(Admin)* |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
 | `/version` | Bot version, uptime, discord.js/Node versions |
 
@@ -41,15 +40,20 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 - Prefix commands work with `p!`, `P!`, `p`, `P` — e.g. `p!warn @user reason`, `P timeout @user 10m`, `P!ban @user`, `p!purge 25`, `p!slowmode 10s`, `p!lock`, `p!unlock`, `p!unban <id>`, `p!help`.
 - Slash equivalents live under `/moderate`.
-- Actions log to `MOD_LOG_CHANNEL_ID` (or the `#mod-logs` channel created by `/setup`) and DM the target when possible.
+- Actions log to `MOD_LOG_CHANNEL_ID` (or `#📋・mod-logs` if set in server state) and DM the target when possible.
 
 ### Levels
 
-Chatting earns 15–25 XP with a 60-second cooldown. `/setup` creates `Level 5/10/20/30/50` roles and `#level-up`; the matching role is assigned automatically on level up.
+Chatting earns 15–25 XP with a 60-second cooldown. `Level 5/10/20/30/50` roles are assigned automatically on level up.
 
-### `/setup` (one-time)
+### Welcome, join role, Owner role, and emoji channel names
 
-Run by a server admin. Creates categories/channels (`#announcements`, `#rules`, `#welcome`, `#chat`, `#media`, `#memes`, `#introductions`, `#level-up`, `#staff-chat`, `#mod-logs`, `#create-a-ticket`, voice `General`, `Gaming`, `AFK`), roles (`Admin`, `Moderator`, `Member`, level roles), gives existing humans the Member role, and posts the ticket panel. After a clean run it marks the server complete and re-registers the server's slash commands **without `/setup`**, so it only runs once. If setup had warnings/errors it stays available so you can re-run it to finish.
+- **Welcome:** new humans are welcomed in `#👋・welcome` (falls back to `WELCOME_CHANNEL_ID` or any channel named `welcome`).
+- **Join role:** new humans automatically get the **Member** role (falls back to the role named `Member`).
+- **Owner role:** on startup the bot reuses or creates a gold hoisted **Owner** role and gives it to the server owner when its role is high enough.
+- **Channel emojis:** a one-time startup upgrade adds emojis to existing plain-named template channels (`💬・chat`, `📢・announcements`, `👋・welcome`, etc.), leaves custom-named/already-emoji channels untouched, and creates `#🤖・commands` only if a `commands` channel is missing. It does not change permissions or unrelated channels.
+- `/setup` and the old full server-template command were **removed** so the bot never recreates or reorganizes channels.
+- Requires **Server Members** intent in the Developer Portal for welcome messages and join roles.
 
 ### Tickets
 

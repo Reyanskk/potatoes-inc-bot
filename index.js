@@ -54,7 +54,7 @@ async function getTextChannel(guild, channelId) {
 }
 
 // ---------------------------------------------------------------------------
-// Per-server setup state (created by /setup, overrides optional env IDs)
+// Per-server state (welcome/levels/tickets; loaded from data/setup.json)
 // ---------------------------------------------------------------------------
 
 const SETUP_STATE_FILE = path.join(config.dataDir, 'setup.json');
@@ -289,10 +289,6 @@ const commands = [
         ),
     ),
   new SlashCommandBuilder()
-    .setName('setup')
-    .setDescription('One-time setup: create starter channels, roles, and ticket panel (Admin)')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-  new SlashCommandBuilder()
     .setName('rank')
     .setDescription('Show your or another member’s level and XP')
     .addUserOption((option) =>
@@ -328,11 +324,6 @@ const commands = [
 
 const rest = new REST().setToken(config.token);
 
-function guildCommandsFor(guildId) {
-  const completed = Boolean(guildSetup(guildId).setupComplete);
-  return completed ? commands.filter((command) => command.name !== 'setup') : commands;
-}
-
 function resolveAppId(readyClient) {
   // The logged-in bot's own user ID is always the application ID; this avoids
   // bad/stale CLIENT_ID values in Wispbyte variables breaking registration.
@@ -341,9 +332,8 @@ function resolveAppId(readyClient) {
 
 async function syncGuildCommands(readyClient, guildId) {
   const appId = resolveAppId(readyClient);
-  const body = guildCommandsFor(guildId);
-  await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
-  return body.length;
+  await rest.put(Routes.applicationGuildCommands(appId, guildId), { body: commands });
+  return commands.length;
 }
 
 async function registerCommands(readyClient) {
@@ -1590,7 +1580,7 @@ async function handleTicketCreate(interaction) {
     if (!category) {
       return respond(
         interaction,
-        'The configured ticket category was not found. Run `/setup` again or update `TICKET_CATEGORY_ID`.',
+        'The configured ticket category was not found. Update `TICKET_CATEGORY_ID` (or re-run `/ticketpanel` after fixing it).',
       );
     }
   }
@@ -1847,7 +1837,10 @@ async function pruneTickets(readyClient) {
 
 async function handleWelcome(member) {
   if (member.user.bot) return;
-  const channel = await getTextChannel(member.guild, welcomeChannelId(member.guild.id));
+  let channel = await getTextChannel(member.guild, welcomeChannelId(member.guild.id));
+  if (!channel) {
+    channel = findChannelByKey(member.guild, 'welcome', ChannelType.GuildText);
+  }
   if (!channel) return;
 
   const description = String(config.welcome.message || '')
@@ -2114,473 +2107,202 @@ async function handleLevelsCommand(interaction) {
 }
 
 // ---------------------------------------------------------------------------
-// /setup: friendly starter template (channels, roles, ticket panel, level roles)
+// One-time v1.1.1 server upgrade: Owner role, emoji channel names, #commands,
+// and remembering the welcome channel + Member join role. Does not create or
+// change channel permissions or unrelated channels.
 // ---------------------------------------------------------------------------
 
-const SETUP_ROLE_TEMPLATES = [
-  {
-    key: 'admin',
-    name: 'Admin',
-    color: 0xe74c3c,
-    hoist: true,
-    mentionable: false,
-    permissions: [
-      PermissionFlagsBits.ViewChannel,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.ReadMessageHistory,
-      PermissionFlagsBits.EmbedLinks,
-      PermissionFlagsBits.AttachFiles,
-      PermissionFlagsBits.AddReactions,
-      PermissionFlagsBits.ManageChannels,
-      PermissionFlagsBits.ManageMessages,
-      PermissionFlagsBits.KickMembers,
-      PermissionFlagsBits.BanMembers,
-      PermissionFlagsBits.ModerateMembers,
-      PermissionFlagsBits.ManageNicknames,
-      PermissionFlagsBits.Connect,
-      PermissionFlagsBits.Speak,
-      PermissionFlagsBits.MoveMembers,
-    ],
-  },
-  {
-    key: 'moderator',
-    name: 'Moderator',
-    color: 0x3498db,
-    hoist: true,
-    mentionable: false,
-    permissions: [
-      PermissionFlagsBits.ViewChannel,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.ReadMessageHistory,
-      PermissionFlagsBits.EmbedLinks,
-      PermissionFlagsBits.AttachFiles,
-      PermissionFlagsBits.AddReactions,
-      PermissionFlagsBits.ManageMessages,
-      PermissionFlagsBits.KickMembers,
-      PermissionFlagsBits.ModerateMembers,
-      PermissionFlagsBits.ManageNicknames,
-      PermissionFlagsBits.Connect,
-      PermissionFlagsBits.Speak,
-      PermissionFlagsBits.MoveMembers,
-    ],
-  },
-  {
-    key: 'member',
-    name: 'Member',
-    color: 0x95a5a6,
-    hoist: false,
-    mentionable: true,
-    permissions: [
-      PermissionFlagsBits.ViewChannel,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.ReadMessageHistory,
-      PermissionFlagsBits.EmbedLinks,
-      PermissionFlagsBits.AttachFiles,
-      PermissionFlagsBits.AddReactions,
-      PermissionFlagsBits.Connect,
-      PermissionFlagsBits.Speak,
-    ],
-  },
+const SERVER_UPGRADE_VERSION = 2;
+
+const OWNER_ROLE_PERMISSIONS = [
+  PermissionFlagsBits.ViewChannel,
+  PermissionFlagsBits.SendMessages,
+  PermissionFlagsBits.ReadMessageHistory,
+  PermissionFlagsBits.EmbedLinks,
+  PermissionFlagsBits.AttachFiles,
+  PermissionFlagsBits.AddReactions,
+  PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageMessages,
+  PermissionFlagsBits.KickMembers,
+  PermissionFlagsBits.BanMembers,
+  PermissionFlagsBits.ModerateMembers,
+  PermissionFlagsBits.ManageNicknames,
+  PermissionFlagsBits.Connect,
+  PermissionFlagsBits.Speak,
+  PermissionFlagsBits.MoveMembers,
 ];
 
-function setupPermissionBits(flags) {
-  return flags.reduce((bits, flag) => bits | BigInt(flag), 0n);
+const EMOJI_TEXT_CHANNELS = [
+  { key: 'announcements', name: '📢・announcements' },
+  { key: 'rules', name: '📜・rules' },
+  { key: 'welcome', name: '👋・welcome' },
+  { key: 'commands', name: '🤖・commands' },
+  { key: 'chat', name: '💬・chat' },
+  { key: 'media', name: '🖼️・media' },
+  { key: 'memes', name: '😂・memes' },
+  { key: 'introductions', name: '🙋・introductions' },
+  { key: 'level-up', name: '✨・level-up' },
+  { key: 'staff-chat', name: '🛡️・staff-chat' },
+  { key: 'mod-logs', name: '📋・mod-logs' },
+  { key: 'create-a-ticket', name: '🎫・create-a-ticket' },
+];
+
+const EMOJI_VOICE_CHANNELS = [
+  { key: 'General', name: '🔊・General' },
+  { key: 'Gaming', name: '🎮・Gaming' },
+  { key: 'AFK', name: '🌙・AFK' },
+];
+
+function channelKey(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
 }
 
-function findSetupChannel(guild, name, type) {
+function hasLeadingEmoji(name) {
+  return /^[^\p{L}\p{N}\s]/u.test(String(name || '').trim());
+}
+
+function findChannelByKey(guild, key, type) {
+  const wanted = channelKey(key);
   return (
     guild.channels.cache.find(
-      (channel) => channel.type === type && channel.name.toLowerCase() === name.toLowerCase(),
+      (channel) => channel.type === type && channelKey(channel.name) === wanted,
     ) || null
   );
 }
 
-function setupPublicOverwrites(guild, { readOnly = false } = {}) {
-  const me = guild.members.me;
-  const everyone = guild.roles.everyone;
-  const allow = readOnly
-    ? [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.ReadMessageHistory,
-        PermissionFlagsBits.AddReactions,
-      ]
-    : [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.SendMessages,
-        PermissionFlagsBits.ReadMessageHistory,
-        PermissionFlagsBits.AttachFiles,
-        PermissionFlagsBits.AddReactions,
-      ];
-  const overwrite = { id: everyone.id, allow };
-  if (readOnly) overwrite.deny = [PermissionFlagsBits.SendMessages];
-
-  return [
-    overwrite,
-    {
-      id: me.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.SendMessages,
-        PermissionFlagsBits.EmbedLinks,
-        PermissionFlagsBits.ReadMessageHistory,
-        PermissionFlagsBits.AttachFiles,
-        PermissionFlagsBits.ManageChannels,
-      ],
-    },
-  ];
-}
-
-function setupPrivateOverwrites(guild, roleIds, { readOnly = false } = {}) {
-  const me = guild.members.me;
-  const overwrites = [
-    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-  ];
-
-  for (const roleId of roleIds) {
-    const allow = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
-    const overwrite = { id: roleId, allow };
-    if (readOnly) {
-      overwrite.deny = [PermissionFlagsBits.SendMessages];
-    } else {
-      allow.push(
-        PermissionFlagsBits.SendMessages,
-        PermissionFlagsBits.AttachFiles,
-        PermissionFlagsBits.AddReactions,
-      );
-    }
-    overwrites.push(overwrite);
-  }
-
-  overwrites.push({
-    id: me.id,
-    allow: [
-      PermissionFlagsBits.ViewChannel,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.EmbedLinks,
-      PermissionFlagsBits.ReadMessageHistory,
-      PermissionFlagsBits.AttachFiles,
-      PermissionFlagsBits.ManageChannels,
-    ],
-  });
-  return overwrites;
-}
-
-function setupVoiceOverwrites(guild) {
-  const me = guild.members.me;
-  return [
-    {
-      id: guild.roles.everyone.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.Connect,
-        PermissionFlagsBits.Speak,
-      ],
-    },
-    {
-      id: me.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.Connect,
-        PermissionFlagsBits.Speak,
-        PermissionFlagsBits.ManageChannels,
-      ],
-    },
-  ];
-}
-
-async function ensureSetupRole(guild, template, summary) {
-  const existing = guild.roles.cache.find(
-    (role) => !role.managed && role.name.toLowerCase() === template.name.toLowerCase(),
+function findRoleByName(guild, name) {
+  return (
+    guild.roles.cache.find(
+      (role) => !role.managed && role.name.toLowerCase() === String(name).toLowerCase(),
+    ) || null
   );
-  if (existing) {
-    summary.roles.reused += 1;
-    return existing;
-  }
+}
+
+async function ensureOwnerRole(guild) {
+  const existing = findRoleByName(guild, 'Owner');
+  if (existing) return { role: existing, created: false };
 
   const me = guild.members.me;
-  let permissions = 0n;
-  if (template.permissions?.length) {
-    const wanted = setupPermissionBits(template.permissions);
-    const botBits = BigInt(me.permissions.bitfield);
-    permissions = wanted & botBits;
+  if (!me?.permissions?.has(PermissionFlagsBits.ManageRoles)) {
+    return { role: null, created: false };
   }
 
+  const wanted = OWNER_ROLE_PERMISSIONS.reduce((bits, flag) => bits | BigInt(flag), 0n);
+  const permissions = wanted & BigInt(me.permissions.bitfield);
   const role = await guild.roles.create({
-    name: template.name,
-    color: template.color,
-    hoist: Boolean(template.hoist),
-    mentionable: Boolean(template.mentionable),
+    name: 'Owner',
+    color: 0xf1c40f,
+    hoist: true,
+    mentionable: false,
     permissions,
-    reason: 'Server setup',
+    reason: 'Server upgrade: add Owner role',
   });
-  summary.roles.created += 1;
-  return role;
+  return { role, created: true };
 }
 
-async function runServerSetup(guild) {
-  const summary = {
-    categories: { created: 0, reused: 0 },
-    channels: { created: 0, reused: 0 },
-    roles: { created: 0, reused: 0 },
-    membersAssigned: 0,
-    errors: [],
-  };
+async function upgradeServer(guild) {
+  const setup = guildSetup(guild.id);
+  const state = { ...setup, guildId: guild.id };
+  if ((Number(state.upgradeVersion) || 1) >= SERVER_UPGRADE_VERSION) return;
 
-  const safe = async (label, fn) => {
-    try {
-      return await fn();
-    } catch (error) {
-      summary.errors.push(`${label}: ${error.message}`);
-      return null;
+  const me = guild.members.me;
+  const changes = [];
+
+  // 1) Owner role: reuse an existing "Owner" role or create one, then give it
+  // to the server owner when the bot's role is high enough.
+  try {
+    const { role: ownerRole, created } = await ensureOwnerRole(guild);
+    if (ownerRole) {
+      if (created) changes.push('created Owner role');
+      const ownerMember = await guild.fetchOwner().catch(() => null);
+      if (
+        ownerMember &&
+        me &&
+        me.roles.highest.position > ownerRole.position &&
+        !ownerMember.roles.cache.has(ownerRole.id)
+      ) {
+        await ownerMember.roles.add(ownerRole, 'Server upgrade: Owner role');
+        changes.push('gave Owner role to server owner');
+      }
+      if (!state.ownerRoleId) state.ownerRoleId = ownerRole.id;
+      if (!Array.isArray(state.staffRoleIds)) state.staffRoleIds = [];
+      if (!state.staffRoleIds.includes(ownerRole.id)) state.staffRoleIds.push(ownerRole.id);
     }
-  };
-
-  const existingSetup = guildSetup(guild.id);
-  const nextSetup = { ...existingSetup, guildId: guild.id };
-
-  const roleDefs = {};
-  for (const template of SETUP_ROLE_TEMPLATES) {
-    roleDefs[template.key] = await safe(`Role ${template.name}`, () =>
-      ensureSetupRole(guild, template, summary),
-    );
+  } catch (error) {
+    console.warn('Owner role upgrade failed:', error.message);
   }
 
-  const levelRoleIds = { ...(existingSetup.levelRoleIds || {}) };
-  for (const template of config.levelRoles) {
-    const role = await safe(`Level role ${template.name}`, () =>
-      ensureSetupRole(
-        guild,
-        { name: template.name, color: template.color, hoist: false, mentionable: false },
-        summary,
-      ),
-    );
-    if (role) levelRoleIds[String(template.level)] = role.id;
-  }
-
-  const adminRole = roleDefs.admin;
-  const modRole = roleDefs.moderator;
-  const memberRole = roleDefs.member;
-  const staffRoleIds = [modRole?.id, adminRole?.id].filter(Boolean);
-
-  const ensureCategory = async (name, overwrites = []) => {
-    const existing = findSetupChannel(guild, name, ChannelType.GuildCategory);
-    if (existing) {
-      summary.categories.reused += 1;
-      return existing;
+  // 2) Add emojis to existing plain-named template channels. Custom-named or
+  // already-emoji channels are left alone. Create only #commands when missing.
+  if (me?.permissions?.has(PermissionFlagsBits.ManageChannels)) {
+    for (const def of EMOJI_TEXT_CHANNELS) {
+      const existing = findChannelByKey(guild, def.key, ChannelType.GuildText);
+      if (existing) {
+        if (existing.name !== def.name && !hasLeadingEmoji(existing.name)) {
+          const oldName = existing.name;
+          try {
+            await existing.setName(def.name, 'Server upgrade: add emoji to channel names');
+            changes.push(`renamed #${oldName} → #${def.name}`);
+          } catch (error) {
+            console.warn(`Could not rename #${oldName}:`, error.message);
+          }
+        }
+      } else if (def.key === 'commands') {
+        try {
+          const info = findChannelByKey(guild, 'info', ChannelType.GuildCategory);
+          const created = await guild.channels.create({
+            name: def.name,
+            type: ChannelType.GuildText,
+            parent: info?.id || undefined,
+            reason: 'Server upgrade: add commands channel',
+          });
+          changes.push(`created #${created.name}`);
+        } catch (error) {
+          console.warn('Could not create the #commands channel:', error.message);
+        }
+      }
     }
-    const category = await guild.channels.create({
-      name,
-      type: ChannelType.GuildCategory,
-      permissionOverwrites: overwrites.length ? overwrites : undefined,
-      reason: 'Server setup',
-    });
-    summary.categories.created += 1;
-    return category;
-  };
 
-  const ensureText = async (name, parentId, overwrites) => {
-    const existing = findSetupChannel(guild, name, ChannelType.GuildText);
-    if (existing) {
-      summary.channels.reused += 1;
-      return existing;
-    }
-    const channel = await guild.channels.create({
-      name,
-      type: ChannelType.GuildText,
-      parent: parentId,
-      permissionOverwrites: overwrites,
-      reason: 'Server setup',
-    });
-    summary.channels.created += 1;
-    return channel;
-  };
-
-  const ensureVoice = async (name, parentId) => {
-    const existing = findSetupChannel(guild, name, ChannelType.GuildVoice);
-    if (existing) {
-      summary.channels.reused += 1;
-      return existing;
-    }
-    const channel = await guild.channels.create({
-      name,
-      type: ChannelType.GuildVoice,
-      parent: parentId,
-      permissionOverwrites: setupVoiceOverwrites(guild),
-      reason: 'Server setup',
-    });
-    summary.channels.created += 1;
-    return channel;
-  };
-
-  const infoCat = await safe('Category Info', () => ensureCategory('📢 Info'));
-  const hangoutCat = await safe('Category Hangout', () => ensureCategory('💬 Hangout'));
-  const voiceCat = await safe('Category Voice', () => ensureCategory('🔊 Voice'));
-  const levelsCat = await safe('Category Levels', () => ensureCategory('✨ Levels'));
-  const modCat = await safe('Category Moderation', () =>
-    ensureCategory(
-      '🛡️ Moderation',
-      setupPrivateOverwrites(guild, staffRoleIds, { readOnly: false }),
-    ),
-  );
-  const ticketsCat = await safe('Category Tickets', () => ensureCategory('🎫 Tickets'));
-
-  const publicReadOnly = () => setupPublicOverwrites(guild, { readOnly: true });
-  const publicNormal = () => setupPublicOverwrites(guild, { readOnly: false });
-  const privateNormal = () => setupPrivateOverwrites(guild, staffRoleIds, { readOnly: false });
-  const privateReadOnly = () => setupPrivateOverwrites(guild, staffRoleIds, { readOnly: true });
-
-  const texts = [
-    ['announcements', infoCat, publicReadOnly()],
-    ['rules', infoCat, publicReadOnly()],
-    ['welcome', infoCat, publicReadOnly()],
-    ['chat', hangoutCat, publicNormal()],
-    ['media', hangoutCat, publicNormal()],
-    ['memes', hangoutCat, publicNormal()],
-    ['introductions', hangoutCat, publicNormal()],
-    ['level-up', levelsCat, publicReadOnly()],
-    ['staff-chat', modCat, privateNormal()],
-    ['mod-logs', modCat, privateReadOnly()],
-    ['create-a-ticket', ticketsCat, publicReadOnly()],
-  ];
-  const voices = [
-    ['General', voiceCat],
-    ['Gaming', voiceCat],
-    ['AFK', voiceCat],
-  ];
-
-  const channels = {};
-  for (const [name, parent, overwrites] of texts) {
-    channels[name] = await safe(`Channel #${name}`, () =>
-      ensureText(name, parent?.id, overwrites),
-    );
-  }
-  for (const [name, parent] of voices) {
-    channels[name] = await safe(`Voice ${name}`, () => ensureVoice(name, parent?.id));
-  }
-
-  if (channels.welcome) nextSetup.welcomeChannelId = channels.welcome.id;
-  if (channels['level-up']) nextSetup.levelChannelId = channels['level-up'].id;
-  if (channels['mod-logs']) {
-    nextSetup.modLogChannelId = channels['mod-logs'].id;
-    nextSetup.ticketLogChannelId = channels['mod-logs'].id;
-  }
-  if (channels['create-a-ticket']) {
-    nextSetup.ticketPanelChannelId = channels['create-a-ticket'].id;
-  }
-  if (ticketsCat) nextSetup.ticketCategoryId = ticketsCat.id;
-  if (staffRoleIds.length) {
-    nextSetup.staffRoleIds = staffRoleIds;
-    nextSetup.ticketStaffRoleId = modRole?.id || adminRole?.id || staffRoleIds[0];
-  }
-  if (memberRole) nextSetup.memberRoleId = memberRole.id;
-  if (Object.keys(levelRoleIds).length) nextSetup.levelRoleIds = levelRoleIds;
-
-  setupState.guilds[guild.id] = nextSetup;
-  saveSetupState();
-
-  // Post the ticket panel once into #create-a-ticket.
-  if (channels['create-a-ticket'] && !nextSetup.panelPosted) {
-    await safe('Ticket panel', async () => {
-      await channels['create-a-ticket'].send(ticketPanelPayload());
-      nextSetup.panelPosted = true;
-      saveSetupState();
-    });
-  }
-
-  // Give existing friends the Member role (new joins get it automatically).
-  if (memberRole && guild.members.me.roles.highest.position > memberRole.position) {
-    for (const member of guild.members.cache.values()) {
-      if (member.user.bot || member.roles.cache.has(memberRole.id)) continue;
-      try {
-        await member.roles.add(memberRole, 'Server setup: Member role');
-        summary.membersAssigned += 1;
-      } catch {
-        // Missing permission for one member shouldn't stop setup.
+    for (const def of EMOJI_VOICE_CHANNELS) {
+      const existing = findChannelByKey(guild, def.key, ChannelType.GuildVoice);
+      if (existing && existing.name !== def.name && !hasLeadingEmoji(existing.name)) {
+        const oldName = existing.name;
+        try {
+          await existing.setName(def.name, 'Server upgrade: add emoji to channel names');
+          changes.push(`renamed voice ${oldName} → ${def.name}`);
+        } catch (error) {
+          console.warn(`Could not rename voice channel ${oldName}:`, error.message);
+        }
       }
     }
   }
 
-  // One-time setup: once it finishes cleanly, mark the server complete so
-  // /setup is removed from this server's command list.
-  if (!summary.errors.length) {
-    nextSetup.setupComplete = true;
-    nextSetup.setupCompletedAt = Date.now();
-    setupState.guilds[guild.id] = nextSetup;
-    saveSetupState();
-  }
+  // 3) Remember the welcome channel and Member role so join messages and the
+  // join role work even without any admin setup step.
+  const welcome = findChannelByKey(guild, 'welcome', ChannelType.GuildText);
+  if (welcome) state.welcomeChannelId = welcome.id;
+  const memberRole = findRoleByName(guild, 'Member');
+  if (memberRole) state.memberRoleId = memberRole.id;
 
-  return summary;
+  state.upgradeVersion = SERVER_UPGRADE_VERSION;
+  setupState.guilds[guild.id] = state;
+  saveSetupState();
+  if (changes.length) console.log(`Server upgrade (${guild.name}): ${changes.join(', ')}`);
 }
 
-async function handleSetupCommand(interaction) {
-  const guild = interaction.guild;
-  if (!guild) return respond(interaction, 'Setup only works inside a server.');
-  if (guildSetup(guild.id).setupComplete) {
-    return respond(
-      interaction,
-      'Setup has already been completed for this server. `/setup` is one-time and gets removed after it runs.',
-    );
-  }
-  if (!hasGuildPermission(interaction.member, guild, PermissionFlagsBits.Administrator)) {
-    return respond(interaction, 'Only server admins can run setup.');
-  }
+async function applyServerUpgrades(readyClient) {
+  const guilds =
+    config.guildId && readyClient.guilds.cache.has(config.guildId)
+      ? [readyClient.guilds.cache.get(config.guildId)]
+      : [...readyClient.guilds.cache.values()];
 
-  const me = guild.members.me;
-  if (
-    !me ||
-    !me.permissions.has(PermissionFlagsBits.ManageChannels) ||
-    !me.permissions.has(PermissionFlagsBits.ManageRoles)
-  ) {
-    return respond(
-      interaction,
-      'I need **Manage Channels** and **Manage Roles** to run setup. Re-invite me with the updated link if needed.',
-    );
-  }
-
-  await interaction.deferReply({ ephemeral: true });
-  let summary;
-  try {
-    summary = await runServerSetup(guild);
-  } catch (error) {
-    console.error('Server setup failed:', error);
-    return interaction.editReply({
-      embeds: [textEmbed('Setup failed before it could finish. Check my permissions and try again.')],
-    });
-  }
-
-  const lines = [
-    `**Categories:** ${summary.categories.created} created, ${summary.categories.reused} reused`,
-    `**Channels:** ${summary.channels.created} created, ${summary.channels.reused} reused`,
-    `**Roles:** ${summary.roles.created} created, ${summary.roles.reused} reused`,
-    summary.membersAssigned
-      ? `**Existing members given Member:** ${summary.membersAssigned}`
-      : null,
-    '',
-    'Next: give **Admin** or **Moderator** to the friends who need it. New members get **Member** automatically; chat to earn XP and level roles.',
-    summary.errors.length
-      ? `\n⚠️ **Warnings:**\n${summary.errors
-          .slice(0, 5)
-          .map((error) => `• ${error}`)
-          .join('\n')}`
-      : '✅ Finished with no errors.',
-  ].filter(Boolean);
-
-  await interaction.editReply({
-    embeds: [
-      textEmbed(lines.join('\n'), {
-        title: '🛠️ Server setup complete',
-        timestamp: new Date().toISOString(),
-      }),
-    ],
-  });
-
-  // /setup runs once: remove it from Discord after a clean run.
-  if (guildSetup(guild.id).setupComplete) {
+  for (const guild of guilds) {
     try {
-      const count = await syncGuildCommands(interaction.client, guild.id);
-      console.log(`/setup completed; /setup removed (${count} commands remain).`);
+      await upgradeServer(guild);
     } catch (error) {
-      console.warn('Could not remove the /setup command:', error.message);
+      console.warn(`Server upgrade failed for ${guild.name}:`, error.message);
     }
   }
 }
@@ -2588,18 +2310,17 @@ async function handleSetupCommand(interaction) {
 async function handleMemberJoin(member) {
   if (member.user.bot) return;
   const setup = guildSetup(member.guild.id);
-  if (setup.memberRoleId) {
-    const role = member.guild.roles.cache.get(setup.memberRoleId);
-    const me = member.guild.members.me;
-    if (
-      role &&
-      !member.roles.cache.has(role.id) &&
-      (!me || me.roles.highest.position > role.position)
-    ) {
-      await member
-        .roles.add(role, 'Member role')
-        .catch((error) => console.warn('Could not add the Member role:', error.message));
-    }
+  let role = setup.memberRoleId ? member.guild.roles.cache.get(setup.memberRoleId) : null;
+  if (!role) role = findRoleByName(member.guild, 'Member');
+  const me = member.guild.members.me;
+  if (
+    role &&
+    !member.roles.cache.has(role.id) &&
+    (!me || me.roles.highest.position > role.position)
+  ) {
+    await member
+      .roles.add(role, 'Join role: Member')
+      .catch((error) => console.warn('Could not add the Member role:', error.message));
   }
   await handleWelcome(member);
 }
@@ -2927,6 +2648,8 @@ function registerClientHandlers(candidate) {
       console.warn('Could not set presence:', error.message),
     );
 
+    await applyServerUpgrades(readyClient);
+
     try {
       await registerCommands(readyClient);
     } catch (error) {
@@ -3056,12 +2779,6 @@ function registerClientHandlers(candidate) {
                       '`/quote [id] [user]` — show a saved quote image',
                     ].join('\n'),
                   },
-                  {
-                    name: 'Server setup',
-                    value: [
-                      '`/setup` — one-time friends-server setup (channels, roles, ticket panel); removes itself after running *(Admin)*',
-                    ].join('\n'),
-                  },
                 ],
                 footer: { text: `Starter Bot v${BOT_VERSION}` },
               },
@@ -3114,10 +2831,6 @@ function registerClientHandlers(candidate) {
 
         case 'ticketpanel':
           await handleTicketPanel(interaction);
-          break;
-
-        case 'setup':
-          await handleSetupCommand(interaction);
           break;
 
         case 'moderate':
