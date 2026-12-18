@@ -11,6 +11,7 @@ const {
   ButtonStyle,
   ComponentType,
   AttachmentBuilder,
+  PollLayoutType,
   version: discordJsVersion,
 } = require('discord.js');
 const path = require('path');
@@ -289,12 +290,79 @@ const commands = [
         ),
     ),
   new SlashCommandBuilder()
-    .setName('rank')
+    .setName('xp')
     .setDescription('Show your or another member’s level and XP')
     .addUserOption((option) =>
       option.setName('user').setDescription('The member (defaults to you)'),
     ),
   new SlashCommandBuilder().setName('levels').setDescription('Top 10 members by XP'),
+  new SlashCommandBuilder()
+    .setName('poll')
+    .setDescription('Create a poll')
+    .addStringOption((option) =>
+      option
+        .setName('question')
+        .setDescription('The poll question')
+        .setRequired(true)
+        .setMaxLength(300),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('options')
+        .setDescription('Options separated by | or new lines (2–10)')
+        .setRequired(true)
+        .setMaxLength(500),
+    )
+    .addIntegerOption((option) =>
+      option
+        .setName('hours')
+        .setDescription('How long the poll stays open, in hours (1–768, default 24)')
+        .setMinValue(1)
+        .setMaxValue(768),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName('multiple')
+        .setDescription('Allow voting for more than one option (default false)'),
+    ),
+  new SlashCommandBuilder()
+    .setName('b-day')
+    .setDescription('Birthday tracking and announcements')
+    .addSubcommand((sub) =>
+      sub
+        .setName('set')
+        .setDescription('Save your birthday')
+        .addIntegerOption((option) =>
+          option
+            .setName('month')
+            .setDescription('Month (1–12)')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(12),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('day')
+            .setDescription('Day (1–31)')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(31),
+        ),
+    )
+    .addSubcommand((sub) => sub.setName('remove').setDescription('Remove your saved birthday'))
+    .addSubcommand((sub) => sub.setName('list').setDescription('Show upcoming birthdays'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('channel')
+        .setDescription('Set the birthday announcement channel (Manage Channels)')
+        .addChannelOption((option) =>
+          option
+            .setName('channel')
+            .setDescription('Where birthdays are announced')
+            .setRequired(true)
+            .addChannelTypes(ChannelType.GuildText),
+        ),
+    ),
   new SlashCommandBuilder()
     .setName('makequote')
     .setDescription('Turn a line into a saved quote card')
@@ -1899,7 +1967,7 @@ async function handleAutoReply(message) {
 }
 
 // ---------------------------------------------------------------------------
-// Levels: XP from chat, /rank, /levels, level-up announcements + reward roles
+// Levels: XP from chat, /xp, /levels, level-up announcements + reward roles
 // ---------------------------------------------------------------------------
 
 const LEVEL_STATE_FILE = path.join(config.dataDir, 'levels.json');
@@ -2039,7 +2107,7 @@ async function handleLevelMessage(message) {
   await updateLevelRoles(message.guild, member, newLevel);
 }
 
-async function handleRankCommand(interaction) {
+async function handleXpCommand(interaction) {
   const guild = interaction.guild;
   const user = interaction.options.getUser('user') ?? interaction.user;
   const users = levelState.guilds[guild.id] || {};
@@ -2055,7 +2123,7 @@ async function handleRankCommand(interaction) {
 
   const embed = {
     color: COLOR,
-    title: `📊 Rank — ${user.tag ?? user.username}`,
+    title: `📊 XP — ${user.tag ?? user.username}`,
     fields: [
       { name: 'Level', value: `**${info.level}**`, inline: true },
       { name: 'Rank', value: `#${rank} of ${Math.max(ranked.length, 1)}`, inline: true },
@@ -2104,6 +2172,368 @@ async function handleLevelsCommand(interaction) {
       },
     ],
   });
+}
+
+// ---------------------------------------------------------------------------
+// Polls: /poll (native Discord polls)
+// ---------------------------------------------------------------------------
+
+const POLL_MAX_ANSWERS = 10;
+const POLL_MAX_ANSWER_LENGTH = 55;
+
+async function handlePollCommand(interaction) {
+  const question = interaction.options.getString('question', true).trim();
+  const rawOptions = interaction.options.getString('options', true);
+  const hours = interaction.options.getInteger('hours') ?? 24;
+  const multiple = interaction.options.getBoolean('multiple') ?? false;
+
+  const answers = rawOptions
+    .split(/\r?\n|\|/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  if (!question) {
+    return respond(interaction, 'Please provide a poll question.');
+  }
+  if (answers.length < 2) {
+    return respond(
+      interaction,
+      'Give at least **2 options**, separated by `|` or new lines — e.g. `Pizza | Burger | Sushi`.',
+    );
+  }
+  if (answers.length > POLL_MAX_ANSWERS) {
+    return respond(
+      interaction,
+      `Polls can have at most **${POLL_MAX_ANSWERS}** options.`,
+    );
+  }
+  const tooLong = answers.find((answer) => answer.length > POLL_MAX_ANSWER_LENGTH);
+  if (tooLong) {
+    return respond(
+      interaction,
+      `Each option must be **${POLL_MAX_ANSWER_LENGTH} characters or fewer**: \`${tooLong.slice(0, 60)}\``,
+    );
+  }
+  if (new Set(answers.map((answer) => answer.toLowerCase())).size !== answers.length) {
+    return respond(interaction, 'Poll options must be unique.');
+  }
+
+  try {
+    await interaction.reply({
+      poll: {
+        question: { text: question },
+        answers: answers.map((text) => ({ text })),
+        duration: hours,
+        allowMultiselect: multiple,
+        layoutType: PollLayoutType.Default,
+      },
+      allowedMentions: { parse: [] },
+    });
+  } catch (error) {
+    console.warn('Could not create the poll:', error.message);
+    await respond(interaction, 'Discord rejected that poll — try shorter options or a different question.').catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Birthdays: /b-day set|remove|list|channel + daily announcements
+// ---------------------------------------------------------------------------
+
+const BIRTHDAY_STATE_FILE = path.join(config.dataDir, 'birthdays.json');
+const birthdayState = { guilds: {} };
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BIRTHDAY_CHECK_INTERVAL_MS = 60_000;
+
+function loadBirthdays() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(BIRTHDAY_STATE_FILE, 'utf8'));
+    birthdayState.guilds =
+      raw.guilds && typeof raw.guilds === 'object' && !Array.isArray(raw.guilds)
+        ? raw.guilds
+        : {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the birthday state:', error.message);
+    }
+  }
+}
+
+function saveBirthdays() {
+  try {
+    fs.mkdirSync(path.dirname(BIRTHDAY_STATE_FILE), { recursive: true });
+    fs.writeFileSync(BIRTHDAY_STATE_FILE, JSON.stringify(birthdayState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the birthday state:', error.message);
+  }
+}
+
+function guildBirthdayState(guildId) {
+  if (!birthdayState.guilds[guildId]) birthdayState.guilds[guildId] = {};
+  const state = birthdayState.guilds[guildId];
+  if (!state.users || typeof state.users !== 'object' || Array.isArray(state.users)) {
+    state.users = {};
+  }
+  return state;
+}
+
+function birthdayTimezone() {
+  const zone = String(config.birthdays.timezone || '').trim() || 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone }).format(new Date());
+    return zone;
+  } catch {
+    console.warn(`Invalid BIRTHDAY_TIMEZONE "${zone}" — using UTC.`);
+    return 'UTC';
+  }
+}
+
+function zonedDateParts(date = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: birthdayTimezone(),
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    }).formatToParts(date);
+    const read = (type) => Number(parts.find((part) => part.type === type)?.value);
+    const result = { year: read('year'), month: read('month'), day: read('day') };
+    if (result.year && result.month && result.day) return result;
+  } catch (error) {
+    console.warn('Could not resolve the birthday date:', error.message);
+  }
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
+function birthdayMaxDay(month) {
+  return [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] || 0;
+}
+
+function birthdayLabel(month, day) {
+  return `${MONTH_NAMES[month - 1] || month} ${day}`;
+}
+
+function nextBirthday(month, day, today) {
+  const todayUtc = Date.UTC(today.year, today.month - 1, today.day);
+  for (let offset = 0; offset <= 8; offset += 1) {
+    const year = today.year + offset;
+    const candidate = new Date(Date.UTC(year, month - 1, day));
+    if (candidate.getUTCMonth() !== month - 1 || candidate.getUTCDate() !== day) continue;
+    if (candidate.getTime() >= todayUtc) {
+      return { year, daysUntil: Math.round((candidate.getTime() - todayUtc) / DAY_MS) };
+    }
+  }
+  return null;
+}
+
+async function handleBirthdayCommand(interaction) {
+  const sub = interaction.options.getSubcommand();
+  const guild = interaction.guild;
+  const state = guildBirthdayState(guild.id);
+
+  if (sub === 'set') {
+    const month = interaction.options.getInteger('month', true);
+    const day = interaction.options.getInteger('day', true);
+    if (day < 1 || day > birthdayMaxDay(month)) {
+      return respond(
+        interaction,
+        `That date isn’t valid — ${MONTH_NAMES[month - 1]} has at most **${birthdayMaxDay(month)}** days.`,
+      );
+    }
+
+    state.users[interaction.user.id] = { month, day };
+    saveBirthdays();
+
+    const channelId = state.channelId || config.birthdays.channelId;
+    const channel = channelId ? await getTextChannel(guild, channelId) : null;
+    return interaction.reply({
+      embeds: [
+        textEmbed(
+          [
+            `🎂 Birthday saved: **${birthdayLabel(month, day)}**.`,
+            channel
+              ? `I’ll announce it in <#${channel.id}> on the day (${birthdayTimezone()}).`
+              : 'Ask an admin to set an announcement channel with /b-day channel #channel.',
+          ].join('\n'),
+          {
+            title: '🎂 Birthday',
+            footer: { text: 'Use /b-day remove to delete it' },
+          },
+        ),
+      ],
+      ephemeral: true,
+    });
+  }
+
+  if (sub === 'remove') {
+    if (!state.users[interaction.user.id]) {
+      return respond(interaction, 'You don’t have a saved birthday.');
+    }
+    delete state.users[interaction.user.id];
+    saveBirthdays();
+    return respond(interaction, '🗑️ Removed your saved birthday.');
+  }
+
+  if (sub === 'list') {
+    const today = zonedDateParts();
+    const entries = Object.entries(state.users)
+      .filter(
+        ([, record]) =>
+          record &&
+          Number.isInteger(record.month) &&
+          Number.isInteger(record.day) &&
+          record.month >= 1 &&
+          record.month <= 12 &&
+          record.day >= 1 &&
+          record.day <= birthdayMaxDay(record.month),
+      )
+      .map(([userId, record]) => ({
+        userId,
+        month: record.month,
+        day: record.day,
+        next: nextBirthday(record.month, record.day, today),
+      }))
+      .filter((entry) => entry.next)
+      .sort((a, b) => a.next.daysUntil - b.next.daysUntil || a.month - b.month || a.day - b.day);
+
+    if (!entries.length) {
+      return interaction.reply({
+        embeds: [
+          textEmbed('No birthdays saved yet — add yours with /b-day set month day.', {
+            title: '🎂 Upcoming Birthdays',
+          }),
+        ],
+      });
+    }
+
+    const shown = entries.slice(0, 30);
+    const lines = shown.map((entry) => {
+      const when =
+        entry.next.daysUntil === 0
+          ? '🎉 **Today!**'
+          : `in **${entry.next.daysUntil}** day${entry.next.daysUntil === 1 ? '' : 's'}`;
+      return `• <@${entry.userId}> — **${birthdayLabel(entry.month, entry.day)}** (${when})`;
+    });
+    if (entries.length > shown.length) {
+      lines.push(`…and **${entries.length - shown.length}** more`);
+    }
+
+    return interaction.reply({
+      embeds: [
+        {
+          color: COLOR,
+          title: '🎂 Upcoming Birthdays',
+          description: lines.join('\n'),
+          footer: { text: `Timezone: ${birthdayTimezone()}` },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'channel') {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) {
+      return respond(
+        interaction,
+        'You need **Manage Channels** to set the birthday announcement channel.',
+      );
+    }
+    const channel = interaction.options.getChannel('channel', true);
+    if (!channel || channel.type !== ChannelType.GuildText) {
+      return respond(interaction, 'Pick a text channel for birthday announcements.');
+    }
+    state.channelId = channel.id;
+    saveBirthdays();
+    return respond(
+      interaction,
+      `🎂 Birthday announcements will be posted in <#${channel.id}> (${birthdayTimezone()}).`,
+    );
+  }
+}
+
+let birthdayCheckInProgress = false;
+let birthdayTimer = null;
+
+async function checkBirthdays(readyClient) {
+  if (birthdayCheckInProgress) return;
+  birthdayCheckInProgress = true;
+  try {
+    const today = zonedDateParts();
+    for (const guild of readyClient.guilds.cache.values()) {
+      const state = birthdayState.guilds[guild.id];
+      if (!state || !state.users) continue;
+
+      const channelId = state.channelId || config.birthdays.channelId;
+      if (!channelId) continue;
+
+      const due = Object.entries(state.users).filter(
+        ([, record]) =>
+          record &&
+          record.month === today.month &&
+          record.day === today.day &&
+          Number(record.announcedYear) !== today.year,
+      );
+      if (!due.length) continue;
+
+      const channel = await getTextChannel(guild, channelId);
+      if (!channel) continue;
+
+      const ids = due.map(([userId]) => userId);
+      const mentions = ids.map((id) => `<@${id}>`).join(', ');
+      const description =
+        ids.length === 1
+          ? `🎉 It’s ${mentions}’s birthday today! Wish them a happy birthday!`
+          : `🎉 ${mentions} are celebrating birthdays today! Wish them a happy birthday!`;
+
+      try {
+        await channel.send({
+          embeds: [
+            {
+              color: 0xff6ec7,
+              title: '🎂 Happy Birthday!',
+              description,
+              footer: { text: 'Set your birthday with /b-day set' },
+              timestamp: new Date().toISOString(),
+            },
+          ],
+          allowedMentions: { users: ids },
+        });
+      } catch (error) {
+        console.warn(`Could not announce birthdays in ${guild.name}:`, error.message);
+        continue;
+      }
+
+      for (const [, record] of due) record.announcedYear = today.year;
+      saveBirthdays();
+    }
+  } finally {
+    birthdayCheckInProgress = false;
+  }
+}
+
+function startBirthdayScheduler(readyClient) {
+  if (birthdayTimer) clearInterval(birthdayTimer);
+  const run = () =>
+    checkBirthdays(readyClient).catch((error) =>
+      console.warn('Birthday check failed:', error.message),
+    );
+  run();
+  birthdayTimer = setInterval(run, BIRTHDAY_CHECK_INTERVAL_MS);
+  if (typeof birthdayTimer.unref === 'function') birthdayTimer.unref();
 }
 
 // ---------------------------------------------------------------------------
@@ -2668,6 +3098,8 @@ function registerClientHandlers(candidate) {
       console.error('Failed to register slash commands:', error);
     }
 
+    startBirthdayScheduler(readyClient);
+
     await pruneTickets(readyClient).catch((error) =>
       console.warn('Could not prune stale tickets:', error.message),
     );
@@ -2779,9 +3211,18 @@ function registerClientHandlers(candidate) {
                   {
                     name: 'Levels',
                     value: [
-                      '`/rank [user]` — level, XP, and rank',
+                      '`/xp [user]` — level, XP, and rank',
                       '`/levels` — top 10 XP leaderboard',
                       'Chat to earn XP; level roles are assigned automatically',
+                    ].join('\n'),
+                  },
+                  {
+                    name: 'Polls & Birthdays',
+                    value: [
+                      '`/poll question options` — native poll (separate options with `|`)',
+                      '`/b-day set month day` — save your birthday',
+                      '`/b-day list` — upcoming birthdays',
+                      '`/b-day channel #channel` — announcement channel *(Manage Channels)*',
                     ].join('\n'),
                   },
                   {
@@ -2849,8 +3290,16 @@ function registerClientHandlers(candidate) {
           await handleModerateCommand(interaction);
           break;
 
-        case 'rank':
-          await handleRankCommand(interaction);
+        case 'xp':
+          await handleXpCommand(interaction);
+          break;
+
+        case 'poll':
+          await handlePollCommand(interaction);
+          break;
+
+        case 'b-day':
+          await handleBirthdayCommand(interaction);
           break;
 
         case 'levels':
@@ -2929,6 +3378,7 @@ async function start() {
   loadModerationState();
   loadLevels();
   loadQuotes();
+  loadBirthdays();
 
   const plans = [
     { members: true, content: true },

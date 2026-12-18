@@ -25,8 +25,10 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/addrole user role` | Give a member a role *(requires Manage Roles)* |
 | `/removerole user role` | Remove a role from a member *(requires Manage Roles)* |
 | `/moderate …` | Warn / warnings / clearwarns / timeout / untimeout / kick / ban / unban / purge / slowmode / lock / unlock (also prefix `p!`, `P!`, `p`, `P`) |
-| `/rank [user]` | Level, XP progress, and XP rank |
+| `/xp [user]` | Level, XP progress, and XP rank |
 | `/levels` | Top 10 members by XP |
+| `/poll question options [hours] [multiple]` | Create a native Discord poll |
+| `/b-day set\|remove\|list\|channel` | Save/list birthdays and set the announcement channel |
 | `/makequote text [user]` | Turn a line into a quote-bot style PNG card and save it |
 | `/quote [id] [user]` | Show a saved quote (random, by number, or by author) |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
@@ -44,7 +46,19 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 ### Levels
 
-Chatting earns 15–25 XP with a 60-second cooldown. `Level 5/10/20/30/50` roles are assigned automatically on level up.
+Chatting earns 15–25 XP with a 60-second cooldown. `Level 5/10/20/30/50` roles are assigned automatically on level up. Use `/xp [user]` for a member’s card and `/levels` for the top 10.
+
+### Polls
+
+`/poll question:... options:A | B | C [hours] [multiple]` posts a native Discord poll. Separate options with `|` or new lines — 2–10 options, each 55 characters or fewer. Polls stay open 1–768 hours (default 24); set `multiple:true` to let members pick more than one answer.
+
+### Birthdays
+
+- `/b-day set month day` — save your birthday *(private confirmation)*
+- `/b-day remove` — delete your saved birthday
+- `/b-day list` — upcoming birthdays sorted by next occurrence
+- `/b-day channel #channel` — set the announcement channel *(Manage Channels)*; `BIRTHDAY_CHANNEL_ID` is the env fallback
+- Every minute the bot checks the current date in `BIRTHDAY_TIMEZONE` (default `Asia/Kolkata`) and announces `🎂 Happy Birthday!` in the channel, mentioning the celebrant(s). Each birthday is announced once per year and stored in `data/birthdays.json`, so restarts don’t duplicate it.
 
 ### Welcome, join role, Owner role, and emoji channel names
 
@@ -97,6 +111,8 @@ Copy `.env.example` to `.env` and fill in:
 | `TICKET_STAFF_ROLE_ID` | Optional | Role that can see/claim tickets |
 | `TICKET_LOG_CHANNEL_ID` | Optional | Gets a log embed when a ticket closes |
 | `TICKET_PANEL_TITLE` / `TICKET_PANEL_DESCRIPTION` | Optional | Panel text |
+| `BIRTHDAY_CHANNEL_ID` | Optional | Channel for birthday announcements (or use `/b-day channel`) |
+| `BIRTHDAY_TIMEZONE` | Optional | IANA timezone for birthday announcements (default `Asia/Kolkata`) |
 | `DATA_DIR` | Optional | State folder (defaults to `./data`) |
 
 Only `DISCORD_TOKEN` is secret. Keep `.env` out of Git.

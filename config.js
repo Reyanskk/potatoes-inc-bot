@@ -68,6 +68,13 @@ module.exports = {
   // Example: { trigger: 'rules', reply: 'Read the rules in #rules.' }
   autoReplies: [],
 
+  // Birthdays: /b-day channel sets the announcement channel per server.
+  // BIRTHDAY_TIMEZONE uses IANA names (default Asia/Kolkata).
+  birthdays: {
+    channelId: envId('BIRTHDAY_CHANNEL_ID'),
+    timezone: envId('BIRTHDAY_TIMEZONE') || 'Asia/Kolkata',
+  },
+
   // Optional data folder. Defaults to ./data next to this file.
   dataDir: envId('DATA_DIR') || path.join(__dirname, 'data'),
 };

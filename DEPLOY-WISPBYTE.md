@@ -41,6 +41,8 @@ In **Startup / Server Configuration**, add:
 | `TICKET_CATEGORY_ID` | optional — category for ticket channels |
 | `TICKET_STAFF_ROLE_ID` | optional — role that can see/claim tickets |
 | `TICKET_LOG_CHANNEL_ID` | optional — ticket close logs |
+| `BIRTHDAY_CHANNEL_ID` | optional — birthday announcements channel (or use `/b-day channel`) |
+| `BIRTHDAY_TIMEZONE` | optional — default `Asia/Kolkata` |
 
 Startup command:
 
@@ -57,8 +59,8 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 ## 4. Verify
 
 1. Start the server.
-2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered 7 slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.1.3**.
+2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered … slash commands in guild 1583440654695010378`.
+3. Run `/version` in the new server — it should show **v1.1.4**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Set the optional ticket/welcome variables and restart after adding them.
 
