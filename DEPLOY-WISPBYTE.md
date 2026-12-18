@@ -1,0 +1,68 @@
+# Deploying the Starter Bot to Wispbyte
+
+Use a **separate Wispbyte server** from the RLRP bot (Wispbyte's free plan is one server per eligible account; don't use an alt account to get around that).
+
+## 1. Discord setup (once)
+
+- Bot application: **Potatoes INC.・[By Reyansk]** — `1583443029245825064`
+- Target server (guild): `1583440654695010378`
+- Invite the bot:
+
+```
+https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=268553232&integration_type=0&scope=bot%20applications.commands
+```
+
+- In the Developer Portal → Bot → **Privileged Gateway Intents**, enable **Server Members** (welcome) and **Message Content** (auto-replies) if you want those features. The bot still starts without them.
+
+## 2. Wispbyte server setup
+
+1. Open/create the second Wispbyte server.
+2. Quick-start GitHub deploy:
+   - Repository: `https://github.com/Reyanskk/potatoes-inc-bot.git`
+   - Branch: `main`
+   - Authentication: leave empty if public
+   - **Auto-update on startup:** ON
+3. Click **Clone**, then confirm `index.js`, `config.js`, `package.json` are in the server root.
+
+## 3. Startup variables
+
+In **Startup / Server Configuration**, add:
+
+| Name | Value |
+| --- | --- |
+| `DISCORD_TOKEN` | the bot token (reset it in the Developer Portal and paste the new one here) |
+| `CLIENT_ID` | `1583443029245825064` |
+| `GUILD_ID` | `1583440654695010378` |
+| `WELCOME_CHANNEL_ID` | optional — welcome channel |
+| `TICKET_PANEL_CHANNEL_ID` | optional — where the panel should post |
+| `TICKET_CATEGORY_ID` | optional — category for ticket channels |
+| `TICKET_STAFF_ROLE_ID` | optional — role that can see/claim tickets |
+| `TICKET_LOG_CHANNEL_ID` | optional — ticket close logs |
+
+Startup command:
+
+```bash
+[ -d node_modules/discord.js ] || npm ci --omit=dev; node index.js
+```
+
+If you turn **Auto-update on startup** off, use:
+
+```bash
+git pull --ff-only && ([ -d node_modules/discord.js ] || npm ci --omit=dev) && node index.js
+```
+
+## 4. Verify
+
+1. Start the server.
+2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered 7 slash commands in guild 1583440654695010378`.
+3. Run `/version` in the new server — it should show **v1.0.0**.
+4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
+5. Set the optional ticket/welcome variables and restart after adding them.
+
+## Troubleshooting
+
+- **`GUILD_ID is set ... not in that server`** — use the invite link above first.
+- **Commands missing** — wait a few seconds; guild commands register on startup. Check the console for errors.
+- **CPU 100%** — make sure the startup command is not running `npm ci` on every restart.
+- **Two replies to the same command** — a local copy is still running; stop it.
+- **Never commit `.env`** — `.gitignore` already excludes it.
