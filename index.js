@@ -333,28 +333,41 @@ function guildCommandsFor(guildId) {
   return completed ? commands.filter((command) => command.name !== 'setup') : commands;
 }
 
+function resolveAppId(readyClient) {
+  // The logged-in bot's own user ID is always the application ID; this avoids
+  // bad/stale CLIENT_ID values in Wispbyte variables breaking registration.
+  return readyClient?.user?.id || readyClient?.application?.id || config.clientId;
+}
+
 async function syncGuildCommands(readyClient, guildId) {
-  const appId = config.clientId || readyClient.user.id;
+  const appId = resolveAppId(readyClient);
   const body = guildCommandsFor(guildId);
   await rest.put(Routes.applicationGuildCommands(appId, guildId), { body });
   return body.length;
 }
 
 async function registerCommands(readyClient) {
-  const appId = config.clientId || readyClient.user.id;
+  const appId = resolveAppId(readyClient);
 
-  if (config.guildId && !readyClient.guilds.cache.has(config.guildId)) {
+  if (config.clientId && config.clientId !== appId) {
     console.warn(
-      `GUILD_ID is set to ${config.guildId}, but the bot is not in that server yet — commands were not registered.`,
+      `CLIENT_ID (${config.clientId}) does not match the logged-in bot (${appId}) — using ${appId}.`,
     );
-    return;
   }
 
   // Register per-server commands so updates show up instantly. If GUILD_ID is
-  // not set, sync every server the bot is currently in.
-  const guildIds = config.guildId
-    ? [config.guildId]
-    : [...readyClient.guilds.cache.keys()];
+  // missing or wrong, fall back to every server the bot is in.
+  let guildIds;
+  if (config.guildId && readyClient.guilds.cache.has(config.guildId)) {
+    guildIds = [config.guildId];
+  } else {
+    if (config.guildId) {
+      console.warn(
+        `GUILD_ID ${config.guildId} is not one of the bot's servers — syncing all servers the bot is in instead.`,
+      );
+    }
+    guildIds = [...readyClient.guilds.cache.keys()];
+  }
 
   if (!guildIds.length) {
     console.warn('The bot is not in any server yet — invite it, then restart.');
@@ -362,8 +375,15 @@ async function registerCommands(readyClient) {
   }
 
   for (const guildId of guildIds) {
-    const count = await syncGuildCommands(readyClient, guildId);
-    console.log(`Registered ${count} slash commands in guild ${guildId}`);
+    try {
+      const count = await syncGuildCommands(readyClient, guildId);
+      console.log(`Registered ${count} slash commands in guild ${guildId}`);
+    } catch (error) {
+      console.error(
+        `Failed to register slash commands in guild ${guildId}:`,
+        error?.message || error,
+      );
+    }
   }
 
   // Remove any old global commands so they can't linger or delay updates.
@@ -371,7 +391,7 @@ async function registerCommands(readyClient) {
     await rest.put(Routes.applicationCommands(appId), { body: [] });
     console.log('Cleared global slash commands (using per-server commands).');
   } catch (error) {
-    console.warn('Could not clear global slash commands:', error.message);
+    console.warn('Could not clear global slash commands:', error?.message || error);
   }
 }
 
