@@ -1,6 +1,7 @@
 // Renders quote-bot style PNG quote cards with @napi-rs/canvas.
-// Layout: dark gradient background, line-art potato mascot on the left,
-// right-aligned quote + attribution on the right, watermark bottom-right.
+// Layout: dark gradient background, person photo cutout on the left with the
+// quoted member's avatar in a circle over the face, right-aligned quote +
+// attribution on the right, watermark bottom-right.
 
 const path = require('path');
 const { createCanvas, GlobalFonts, loadImage } = require('@napi-rs/canvas');
@@ -10,6 +11,16 @@ const HEIGHT = 630;
 const TEXT_RIGHT = 1134;
 const TEXT_LEFT = 606;
 const MAX_TEXT_WIDTH = TEXT_RIGHT - TEXT_LEFT;
+
+const PERSON_IMAGE_PATH = path.join(__dirname, 'assets', 'quote-person.png');
+const PERSON_HEIGHT = 660;
+const PERSON_X = 48;
+const PERSON_Y = -10;
+// Face center and radius measured in the 365x547 source photo's coordinates.
+const FACE_CENTER_X = 164;
+const FACE_CENTER_Y = 83;
+const FACE_RADIUS = 68;
+const PERSON_REFERENCE_SCALE = 660 / 547;
 
 const FONT_DIR = path.join(__dirname, 'assets', 'fonts');
 let fontsRegistered = false;
@@ -141,83 +152,148 @@ function drawCoverImage(ctx, image, x, y, width, height) {
   ctx.drawImage(image, dx, dy, dw, dh);
 }
 
-function drawMascot(ctx, avatarImage = null) {
-  ctx.save();
-  ctx.translate(0, -12);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  const ink = '#0b0b0b';
+// Remove the photo's pure-white studio background (flood fill from the border
+// so white clothing inside the subject is preserved) and soften the 1px fringe.
+function removeWhiteBackground(image) {
+  const width = image.width;
+  const height = image.height;
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, 0, 0);
 
-  // Leaf + stem on top of the potato.
-  ctx.save();
-  ctx.translate(258, 128);
-  ctx.rotate(-0.42);
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+  const removed = new Uint8Array(width * height);
+  const stack = [];
+
+  const isNearWhite = (index) => {
+    const i = index * 4;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    return Math.min(r, g, b) >= 236 && Math.max(r, g, b) - Math.min(r, g, b) <= 18;
+  };
+
+  const visit = (x, y) => {
+    const index = y * width + x;
+    if (removed[index] || !isNearWhite(index)) return;
+    removed[index] = 1;
+    stack.push(index);
+  };
+
+  for (let x = 0; x < width; x += 1) {
+    visit(x, 0);
+    visit(x, height - 1);
+  }
+  for (let y = 0; y < height; y += 1) {
+    visit(0, y);
+    visit(width - 1, y);
+  }
+
+  while (stack.length) {
+    const index = stack.pop();
+    const x = index % width;
+    const y = (index - x) / width;
+    if (x > 0) visit(x - 1, y);
+    if (x < width - 1) visit(x + 1, y);
+    if (y > 0) visit(x, y - 1);
+    if (y < height - 1) visit(x, y + 1);
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (removed[index]) {
+        data[index * 4 + 3] = 0;
+        continue;
+      }
+      const i = index * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const brightness = (r + g + b) / 3;
+      if (brightness <= 205) continue;
+
+      const touchesRemoved =
+        (x > 0 && removed[index - 1]) ||
+        (x < width - 1 && removed[index + 1]) ||
+        (y > 0 && removed[index - width]) ||
+        (y < height - 1 && removed[index + width]);
+      if (touchesRemoved) {
+        const t = Math.max(0, Math.min(1, (235 - brightness) / 30));
+        data[i + 3] = Math.round(255 * t);
+      }
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  return canvas;
+}
+
+let personCutoutPromise = null;
+
+function loadPersonCutout() {
+  if (!personCutoutPromise) {
+    personCutoutPromise = loadImage(PERSON_IMAGE_PATH)
+      .then((image) => removeWhiteBackground(image))
+      .catch((error) => {
+        personCutoutPromise = null;
+        console.warn('Could not load the quote person image:', error.message);
+        return null;
+      });
+  }
+  return personCutoutPromise;
+}
+
+function drawAvatarPlaceholder(ctx, centerX, centerY, radius) {
+  ctx.fillStyle = '#3a3a3a';
+  ctx.fillRect(centerX - radius, centerY - radius, radius * 2, radius * 2);
+  ctx.fillStyle = '#d8d8d8';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 50, 30, 0, 0, Math.PI * 2);
-  const leafGradient = ctx.createLinearGradient(-45, -25, 45, 25);
-  leafGradient.addColorStop(0, '#c9c9c9');
-  leafGradient.addColorStop(1, '#8a8a8a');
-  ctx.fillStyle = leafGradient;
+  ctx.arc(centerX, centerY - radius * 0.18, radius * 0.34, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(centerX, centerY + radius * 0.72, radius * 0.62, radius * 0.48, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPerson(ctx, person, avatarImage = null) {
+  if (!person) return;
+
+  const scale = PERSON_HEIGHT / person.height;
+  const unit = scale / PERSON_REFERENCE_SCALE;
+  const personWidth = person.width * scale;
+
+  // Person photo cutout on the left, replacing the old potato mascot.
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 30 * unit;
+  ctx.shadowOffsetX = 10 * unit;
+  ctx.drawImage(person, PERSON_X, PERSON_Y, personWidth, PERSON_HEIGHT);
   ctx.restore();
 
-  ctx.beginPath();
-  ctx.moveTo(244, 222);
-  ctx.quadraticCurveTo(238, 182, 250, 160);
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
+  // Member avatar in a circle on top of the person's face.
+  const faceX = PERSON_X + FACE_CENTER_X * scale;
+  const faceY = PERSON_Y + FACE_CENTER_Y * scale;
+  const faceRadius = FACE_RADIUS * scale;
 
-  // Potato body.
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 24 * unit;
+  ctx.shadowOffsetY = 8 * unit;
   ctx.beginPath();
-  ctx.moveTo(240, 210);
-  ctx.bezierCurveTo(330, 194, 402, 268, 401, 375);
-  ctx.bezierCurveTo(400, 472, 372, 578, 268, 588);
-  ctx.bezierCurveTo(162, 596, 78, 522, 80, 402);
-  ctx.bezierCurveTo(82, 296, 152, 222, 240, 210);
+  ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
   ctx.closePath();
-
-  const bodyGradient = ctx.createLinearGradient(90, 190, 390, 590);
-  bodyGradient.addColorStop(0, '#ffffff');
-  bodyGradient.addColorStop(0.62, '#f1f1f1');
-  bodyGradient.addColorStop(1, '#cfcfcf');
-  ctx.fillStyle = bodyGradient;
-  ctx.fill();
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
-
-  // Little highlight blotches for the potato texture.
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.ellipse(168, 300, 26, 46, 0.45, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  ctx.globalAlpha = 0.35;
-  ctx.fillStyle = '#b9b9b9';
-  ctx.beginPath();
-  ctx.ellipse(352, 454, 16, 26, -0.35, 0, Math.PI * 2);
+  ctx.fillStyle = '#111111';
   ctx.fill();
   ctx.restore();
 
-  // Face: use the quoted member's profile picture when available, clipped
-  // into a round face inside the potato; otherwise draw the default face.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
   if (avatarImage) {
-    const faceX = 240;
-    const faceY = 390;
-    const faceRadius = 102;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
     ctx.fillStyle = '#dcdcdc';
     ctx.fillRect(faceX - faceRadius, faceY - faceRadius, faceRadius * 2, faceRadius * 2);
     drawCoverImage(
@@ -228,78 +304,23 @@ function drawMascot(ctx, avatarImage = null) {
       faceRadius * 2,
       faceRadius * 2,
     );
-    ctx.restore();
-
-    // Ink ring around the avatar to match the line-art style.
-    ctx.beginPath();
-    ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = ink;
-    ctx.stroke();
   } else {
-    // Eyes.
-    ctx.fillStyle = ink;
-    ctx.beginPath();
-    ctx.ellipse(198, 368, 11, 15, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(286, 368, 11, 15, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cat-like "w" smile.
-    ctx.beginPath();
-    ctx.moveTo(192, 414);
-    ctx.quadraticCurveTo(218, 456, 240, 426);
-    ctx.quadraticCurveTo(262, 456, 288, 414);
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = ink;
-    ctx.stroke();
-
-    // Tiny blush marks.
-    ctx.save();
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = '#7a7a7a';
-    ctx.beginPath();
-    ctx.ellipse(156, 414, 18, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(328, 414, 18, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    drawAvatarPlaceholder(ctx, faceX, faceY, faceRadius);
   }
-
-  // Left arm (bent, like the reference art).
-  ctx.beginPath();
-  ctx.moveTo(92, 436);
-  ctx.quadraticCurveTo(42, 456, 48, 510);
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
-
-  // Right arm.
-  ctx.beginPath();
-  ctx.moveTo(392, 452);
-  ctx.quadraticCurveTo(444, 470, 446, 514);
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
-
-  // Legs.
-  ctx.beginPath();
-  ctx.moveTo(192, 590);
-  ctx.lineTo(192, 622);
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(304, 590);
-  ctx.lineTo(304, 622);
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = ink;
-  ctx.stroke();
-
   ctx.restore();
+
+  // White ring with a thin dark outer edge, matching the example card.
+  ctx.beginPath();
+  ctx.arc(faceX, faceY, faceRadius, 0, Math.PI * 2);
+  ctx.lineWidth = 9 * unit;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(faceX, faceY, faceRadius + 4.5 * unit, 0, Math.PI * 2);
+  ctx.lineWidth = 3 * unit;
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.stroke();
 }
 
 function cleanText(value) {
@@ -330,8 +351,10 @@ async function renderQuoteImage({
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
 
+  const person = await loadPersonCutout();
+
   drawBackground(ctx);
-  drawMascot(ctx, avatarImage);
+  drawPerson(ctx, person, avatarImage);
 
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';

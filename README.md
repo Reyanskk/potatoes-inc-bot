@@ -34,7 +34,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 ### Quotes
 
-`/makequote` renders a 1200×630 PNG quote card (dark gradient, potato mascot with the quoted member’s profile picture as its face, right-aligned quote, `- name`, `@username`, watermark) using `@napi-rs/canvas` and bundled Poppins fonts, saves the quote to `data/quotes.json`, and posts it. `/quote` shows a random saved quote, `/quote id:3` a specific one, or `/quote user:@name` a random quote by that member. If the image renderer cannot load, it falls back to an embed.
+`/makequote` renders a 1200×630 PNG quote card (dark gradient, person photo on the left with the quoted member’s profile picture in a circle over the face, right-aligned quote, `- name`, `@username`, watermark) using `@napi-rs/canvas` and bundled Poppins fonts, saves the quote to `data/quotes.json`, and posts it. `/quote` shows a random saved quote, `/quote id:3` a specific one, or `/quote user:@name` a random quote by that member. If the image renderer cannot load, it falls back to an embed.
 
 ### Moderation
 
