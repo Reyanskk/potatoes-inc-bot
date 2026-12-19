@@ -1072,8 +1072,22 @@ async function performChannelLock({ guild, actor, channel, lock, reason }) {
     return { ok: false, message: 'I can’t change permissions in this channel.' };
   }
 
+  const rawReason = String(reason || '').trim().slice(0, 500);
   const clean = cleanReason(reason);
   try {
+    // Keep the bot able to post the lock/unlock notice in the channel even
+    // after @everyone loses Send Messages.
+    if (lock && guild.members.me) {
+      await channel.permissionOverwrites
+        .edit(
+          guild.members.me.id,
+          { SendMessages: true },
+          { reason: auditReason(actor, 'Allow the bot to post lock notices') },
+        )
+        .catch((error) =>
+          console.warn('Could not keep bot send access in the locked channel:', error.message),
+        );
+    }
     await channel.permissionOverwrites.edit(
       guild.roles.everyone,
       { SendMessages: lock ? false : null },
@@ -1092,8 +1106,40 @@ async function performChannelLock({ guild, actor, channel, lock, reason }) {
     color: lock ? 0xed4245 : 0x57f287,
   });
 
+  // Public notice in the channel itself so members can see why it went
+  // read-only (or that it is open again).
+  let noticeSent = false;
+  const notice = [
+    lock
+      ? `🔒 This channel has been locked by <@${actor.id}>.`
+      : `🔓 This channel has been unlocked by <@${actor.id}>.`,
+    rawReason ? `**Reason:** ${rawReason}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  try {
+    await channel.send({
+      embeds: [
+        {
+          color: lock ? 0xed4245 : 0x57f287,
+          title: lock ? 'Channel locked' : 'Channel unlocked',
+          description: notice,
+          footer: {
+            text: lock ? 'Chat is read-only for @everyone' : 'Chat is open again',
+          },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      allowedMentions: { parse: [] },
+    });
+    noticeSent = true;
+  } catch (error) {
+    console.warn('Could not post the channel lock/unlock notice:', error.message);
+  }
+
   return {
     ok: true,
+    noticeSent,
     message: lock
       ? `🔒 Locked <#${channel.id}> — @everyone can’t send messages.`
       : `🔓 Unlocked <#${channel.id}> — @everyone can chat again.`,
@@ -1192,6 +1238,9 @@ async function handlePrefixCommand(message) {
       lock: command === 'lock',
       reason: tokens.join(' '),
     });
+    // On success the public embed was already posted in the channel; only
+    // reply when the lock failed or the notice couldn't be sent.
+    if (result.ok && result.noticeSent) return;
     return reply(result.message);
   }
 

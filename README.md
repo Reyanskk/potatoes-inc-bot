@@ -43,6 +43,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 - Prefix commands work with `p!`, `P!`, `p`, `P` — e.g. `p!warn @user reason`, `P timeout @user 10m`, `P!ban @user`, `p!purge 25`, `p!slowmode 10s`, `p!lock`, `p!unlock`, `p!unban <id>`, `p!help`.
 - Slash equivalents live under `/moderate`.
 - Actions log to `MOD_LOG_CHANNEL_ID` (or `#📋・mod-logs` if set in server state) and DM the target when possible.
+- `/moderate lock` / `unlock` (and `p!lock` / `p!unlock`) keep the bot able to send in the channel and post a public **Channel locked / unlocked** embed there with the moderator and reason, plus log to mod-logs.
 
 ### Levels
 
