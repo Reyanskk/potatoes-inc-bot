@@ -212,6 +212,122 @@
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Mr Potato mascot: cute side companion, click for hops + sparkles.
+  // -------------------------------------------------------------------------
+
+  const POTATO_LINES = [
+    'Hi there! 🥔',
+    'I’m Mr Potato! 👋',
+    'Boop! 😄',
+    'Mr Potato power! ✨',
+    'Hehe, that tickles! 💛',
+    'Stay awhile! 🌟',
+    'You’re awesome! 💚',
+    'Click me again! 👆',
+  ];
+  const POTATO_STATUS_LINES_ONLINE = ['Bot’s awake! ⚡', 'All systems spud-tacular! 🚀'];
+  const POTATO_STATUS_LINES_OFFLINE = ['Zzz… bot’s napping 💤', 'Wake the bot? ⏰'];
+  const POTATO_EMOJIS = ['💛', '✨', '💚', '⭐', '🥔', '💫'];
+
+  const potatoPal = $('potato-pal');
+  const potatoBubble = $('potato-bubble');
+  const potatoWrap = document.querySelector('.potato-pal-wrap');
+  const potatoSvg = document.querySelector('.potato-svg');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  let potatoLineIndex = 0;
+  let potatoClickCount = 0;
+  let potatoBubbleTimer = 0;
+  let potatoHappyTimer = 0;
+  let potatoLookFrame = 0;
+
+  function showPotatoBubble(text, duration = 2200) {
+    if (!potatoBubble) return;
+    potatoBubble.textContent = text;
+    potatoBubble.classList.add('is-visible');
+    window.clearTimeout(potatoBubbleTimer);
+    potatoBubbleTimer = window.setTimeout(() => {
+      potatoBubble.classList.remove('is-visible');
+    }, duration);
+  }
+
+  function nextPotatoLine() {
+    if (potatoClickCount > 0 && potatoClickCount % 4 === 0 && latestStatus) {
+      const pool = latestStatus.online ? POTATO_STATUS_LINES_ONLINE : POTATO_STATUS_LINES_OFFLINE;
+      return pool[Math.floor(potatoClickCount / 4 - 1) % pool.length];
+    }
+    return POTATO_LINES[potatoLineIndex++ % POTATO_LINES.length];
+  }
+
+  function spawnPotatoParticles() {
+    if (!potatoWrap || reduceMotion.matches) return;
+    for (let index = 0; index < 6; index += 1) {
+      const particle = document.createElement('span');
+      particle.className = 'potato-particle';
+      particle.textContent = POTATO_EMOJIS[Math.floor(Math.random() * POTATO_EMOJIS.length)];
+      particle.style.left = `${36 + Math.random() * 36}%`;
+      particle.style.bottom = `${36 + Math.random() * 22}%`;
+      particle.style.fontSize = `${14 + Math.random() * 11}px`;
+      particle.style.setProperty('--dx', `${(Math.random() - 0.5) * 130}px`);
+      particle.style.setProperty('--rot', `${(Math.random() - 0.5) * 80}deg`);
+      particle.style.animationDuration = `${0.8 + Math.random() * 0.45}s`;
+      potatoWrap.appendChild(particle);
+      const remove = () => particle.remove();
+      particle.addEventListener('animationend', remove, { once: true });
+      window.setTimeout(remove, 1600);
+    }
+  }
+
+  function reactPotato() {
+    if (!potatoPal) return;
+    potatoClickCount += 1;
+    potatoPal.classList.remove('is-happy');
+    // Force a reflow so rapid clicks restart the hop animation.
+    void potatoPal.offsetWidth;
+    potatoPal.classList.add('is-happy');
+    window.clearTimeout(potatoHappyTimer);
+    potatoHappyTimer = window.setTimeout(() => potatoPal.classList.remove('is-happy'), 720);
+    showPotatoBubble(nextPotatoLine());
+    spawnPotatoParticles();
+  }
+
+  function movePotatoEyes(clientX, clientY) {
+    potatoLookFrame = 0;
+    if (!potatoPal || !potatoSvg) return;
+    const rect = potatoSvg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height * 0.52;
+    const dx = Math.max(-1, Math.min(1, (clientX - centerX) / 240));
+    const dy = Math.max(-1, Math.min(1, (clientY - centerY) / 220));
+    potatoPal.style.setProperty('--look-x', `${(dx * 5).toFixed(2)}px`);
+    potatoPal.style.setProperty('--look-y', `${(dy * 4).toFixed(2)}px`);
+  }
+
+  if (potatoPal) {
+    potatoPal.addEventListener('click', reactPotato);
+    window.addEventListener(
+      'pointermove',
+      (event) => {
+        if (event.pointerType === 'touch' || reduceMotion.matches) return;
+        const { clientX, clientY } = event;
+        if (potatoLookFrame) return;
+        potatoLookFrame = window.requestAnimationFrame(() => movePotatoEyes(clientX, clientY));
+      },
+      { passive: true },
+    );
+    document.documentElement.addEventListener('pointerleave', () => {
+      potatoPal.style.setProperty('--look-x', '0px');
+      potatoPal.style.setProperty('--look-y', '0px');
+    });
+
+    // A little hello wave of the bubble on first load.
+    window.setTimeout(() => {
+      if (potatoClickCount === 0) showPotatoBubble('Hi, I’m Mr Potato! 🥔', 3200);
+    }, 1400);
+  }
+
   const refreshButton = $('status-refresh');
   if (refreshButton) {
     refreshButton.addEventListener('click', () => refreshStatus(true));

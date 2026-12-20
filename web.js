@@ -131,7 +131,7 @@ function sendStatic(res, req, filePath) {
   const headers = {
     ...SECURITY_HEADERS,
     'Content-Type': MIME_TYPES[entry.ext] || 'application/octet-stream',
-    'Cache-Control': 'public, max-age=300',
+    'Cache-Control': 'no-cache',
     ETag: entry.etag,
   };
 

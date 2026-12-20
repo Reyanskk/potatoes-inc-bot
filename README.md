@@ -91,6 +91,7 @@ The bot includes a small built-in web server (only Node built-ins — no extra n
 - **What it shows:** landing page with bot features and command reference, plus live status from `GET /api/status` — online/offline, version, uptime, WebSocket ping, servers, members reached, slash command count, Node.js and discord.js versions, bot avatar/name, and invite links. The dashboard refreshes every 15 seconds (the uptime ticks every second) and also has a **Refresh** button.
 - **Endpoints:** `GET /` (landing page), `GET /api/status` (JSON, `no-store`), `GET /api/health`. Only `GET`/`HEAD` are allowed.
 - **Invite buttons:** **Invite the Bot** uses the bot's application ID. **Join our Discord** only appears when `DISCORD_INVITE_URL` is set to a valid `https://discord.gg/...` invite.
+- **Mr Potato mascot:** a cute interactive potato wearing a little top hat and handlebar mustache floats at the bottom-right of the page. He blinks, sways his sprout, waves when hovered, and his eyes follow your cursor. Click or tap him (or press Enter/Space when focused) for a happy hop, open-mouth smile, floating hearts/sparkles, and a speech bubble with rotating lines (including bot online/offline reactions from the live status). He greets visitors once on load, respects `prefers-reduced-motion`, and shrinks on mobile screens.
 - The page is read-only and uses a strict Content Security Policy; no secrets or tokens are ever exposed in the page, status JSON, or logs.
 
 ### Moderation
