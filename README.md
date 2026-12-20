@@ -1,6 +1,6 @@
 # Potatoes INC. Starter Bot
 
-Lightweight Discord bot for the new server: utility commands, role management, support tickets, welcome messages, and auto-replies.
+Lightweight Discord bot for the new server: utility commands, role management, support tickets, AI chat, welcome messages, and auto-replies.
 
 Application / Bot: `Potatoes INC.・[By Reyansk]` (`1583443029245825064`)
 
@@ -37,6 +37,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/drops list` | Show active drops and time left *(requires Manage Roles)* |
 | `/drops cancel id` | End a drop early and delete its role *(requires Manage Roles)* |
 | `/drops extend id duration` | Add more time to an active drop *(requires Manage Roles)* |
+| `/ai prompt [private] [reset]` | Chat with the AI assistant using a free provider API key (Gemini, Groq, or OpenRouter) |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
 | `/version` | Bot version, uptime, discord.js/Node versions |
 
@@ -65,6 +66,20 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 - `/drops list` shows active drops; `/drops cancel id` ends one now and deletes its role; `/drops extend id duration` adds time (capped at 30 days from now).
 - Active drops are saved in `data/drops.json` and checked every 15 seconds, so timers survive restarts. If a role is manually deleted early, the drop is cleaned up automatically.
 - Requires **Manage Roles** for the bot (its highest role must sit above the drop role) and for the staff member using `/drop` or `/drops`.
+
+### AI chat (`/ai`)
+
+`/ai prompt:...` chats with an AI assistant and replies with an embed. Add `private:true` to make the reply ephemeral (only you can see it), `reset:true` to clear your conversation in that channel, or combine `reset:true prompt:...` to start fresh and ask right away.
+
+- **Free providers supported** (no paid plan needed):
+  - **Google Gemini** (default) — get a free key at https://aistudio.google.com/api-keys. Set `AI_PROVIDER=gemini` (or leave it blank) and `AI_MODEL=gemini-helium` (default).
+  - **Groq** — get a free key at https://console.groq.com/keys. Set `AI_PROVIDER=groq` (auto-detected for keys starting `gsk_`) and `AI_MODEL=openai/gpt-oss-20b` (default).
+  - **OpenRouter** — get a free key at https://openrouter.ai/keys. Set `AI_PROVIDER=openrouter` (auto-detected for keys starting `sk-or-`) and `AI_MODEL=openrouter/free` (default).
+  - **Any OpenAI-compatible endpoint** — set `AI_PROVIDER=openai`, `AI_BASE_URL=https://your-provider.example/v1`, and `AI_MODEL=...`. Setting `AI_BASE_URL` without `AI_PROVIDER` also selects this mode.
+- Add `AI_API_KEY` as a Wispbyte Startup variable (or local `.env`) and restart. Keys are read only from the environment and are never committed or posted in Discord.
+- Conversation memory is kept per user, per channel, and separately for public and private chats, so private questions never leak into public answers. OpenAI-compatible providers receive the last `AI_HISTORY_TURNS` turns (default 6) from memory; Gemini keeps the conversation chain via provider-side interaction IDs until `/ai reset:true` or a bot restart. All memory resets on restart or with `/ai reset:true`.
+- Cooldown: 5 seconds per user by default (`AI_COOLDOWN_MS`). Replies have mentions disabled so the AI can’t ping `@everyone` or roles.
+- If `AI_API_KEY` is missing, `/ai` replies with setup instructions. Free tiers have rate limits, and free-provider data-use terms apply — don’t paste passwords or private tokens into `/ai`.
 
 ### Moderation
 
@@ -142,9 +157,18 @@ Copy `.env.example` to `.env` and fill in:
 | `TICKET_PANEL_TITLE` / `TICKET_PANEL_DESCRIPTION` | Optional | Panel text |
 | `BIRTHDAY_CHANNEL_ID` | Optional | Channel for birthday announcements (or use `/b-day channel`) |
 | `BIRTHDAY_TIMEZONE` | Optional | IANA timezone for birthday announcements (default `Asia/Kolkata`) |
+| `AI_API_KEY` | Optional | Free AI provider key for `/ai` (Gemini, Groq, or OpenRouter). Secret — never commit it |
+| `AI_PROVIDER` | Optional | `gemini` (default), `groq`, `openrouter`, or `openai`. Auto-detected from the key prefix (`gsk_` → Groq, `sk-or-` → OpenRouter), `AI_BASE_URL`, or Gemini |
+| `AI_MODEL` | Optional | Model override. Defaults: `gemini-helium`, `openai/gpt-oss-20b`, `openrouter/free`, or `gpt-4o-mini` for generic OpenAI-compatible |
+| `AI_BASE_URL` | Optional | Base URL for an OpenAI-compatible provider (selects `openai` mode if `AI_PROVIDER` is blank) |
+| `AI_SYSTEM_PROMPT` | Optional | Custom instructions for `/ai`; `{server}` becomes the server name |
+| `AI_MAX_TOKENS` | Optional | Max answer tokens (default `1024`) |
+| `AI_COOLDOWN_MS` | Optional | Per-user cooldown in milliseconds (default `5000`; `0` disables) |
+| `AI_HISTORY_TURNS` | Optional | Conversation turns remembered per user/channel/mode for OpenAI-compatible providers (default `6`; `0` disables memory) |
+| `AI_TIMEOUT_MS` | Optional | Provider request timeout in milliseconds (default `30000`) |
 | `DATA_DIR` | Optional | State folder (defaults to `./data`) |
 
-Only `DISCORD_TOKEN` is secret. Keep `.env` out of Git.
+Only `DISCORD_TOKEN` and `AI_API_KEY` are secrets. Keep `.env` out of Git.
 
 ## Run locally
 

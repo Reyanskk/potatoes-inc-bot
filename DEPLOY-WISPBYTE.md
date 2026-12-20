@@ -43,6 +43,11 @@ In **Startup / Server Configuration**, add:
 | `TICKET_LOG_CHANNEL_ID` | optional — ticket close logs |
 | `BIRTHDAY_CHANNEL_ID` | optional — birthday announcements channel (or use `/b-day channel`) |
 | `BIRTHDAY_TIMEZONE` | optional — default `Asia/Kolkata` |
+| `AI_API_KEY` | optional — free AI provider key for `/ai` (Gemini, Groq, or OpenRouter). Secret |
+| `AI_PROVIDER` | optional — `gemini` (default), `groq`, `openrouter`, or `openai` (also auto-detected from key prefix) |
+| `AI_MODEL` | optional — override the model (defaults: `gemini-helium`, `openai/gpt-oss-20b`, `openrouter/free`) |
+| `AI_BASE_URL` | optional — OpenAI-compatible base URL (used with `AI_PROVIDER=openai`) |
+| `AI_SYSTEM_PROMPT` | optional — custom AI instructions; `{server}` becomes the server name |
 
 Startup command:
 
@@ -60,11 +65,12 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 
 1. Start the server.
 2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered … slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.2.0**.
+3. Run `/version` in the new server — it should show **v1.2.1**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Test drops with `/drop role:"Test Drop" duration:1m winners:1` — click **Claim**, then confirm the role is deleted and the drop message updates when the minute is up. Use `/drops cancel id` to clean up immediately.
 6. Test staff ranks with `/promote user:@someone reason:test` / `/demote user:@someone reason:test` (uses existing Moderator/Admin/Owner roles; never creates roles). Make sure the bot’s role sits above the ranks it needs to assign.
-7. Set the optional ticket/welcome variables and restart after adding them.
+7. Add a free AI key as `AI_API_KEY` (e.g. https://aistudio.google.com/api-keys, https://console.groq.com/keys, or https://openrouter.ai/keys) and restart. Test `/ai prompt:hello`, `/ai prompt:tell me a joke private:true`, and `/ai reset:true`. If the provider isn’t detected automatically, set `AI_PROVIDER` and optionally `AI_MODEL`.
+8. Set the optional ticket/welcome variables and restart after adding them.
 
 ## Troubleshooting
 

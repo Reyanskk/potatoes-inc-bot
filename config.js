@@ -7,6 +7,11 @@ function envId(name) {
   return String(process.env[name] || '').trim();
 }
 
+function envInt(name, fallback) {
+  const parsed = Number.parseInt(envId(name), 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 module.exports = {
   token: envId('DISCORD_TOKEN'),
   clientId: envId('CLIENT_ID'),
@@ -87,6 +92,24 @@ module.exports = {
   birthdays: {
     channelId: envId('BIRTHDAY_CHANNEL_ID'),
     timezone: envId('BIRTHDAY_TIMEZONE') || 'Asia/Kolkata',
+  },
+
+  // AI chat (/ai). Works with a free provider API key: Google Gemini (AI
+  // Studio), Groq, OpenRouter, or any OpenAI-compatible endpoint via AI_BASE_URL.
+  // When AI_PROVIDER is omitted, it is detected from the key prefix
+  // (gsk_ → Groq, sk-or- → OpenRouter, otherwise Gemini) or AI_BASE_URL.
+  ai: {
+    apiKey: envId('AI_API_KEY'),
+    provider: envId('AI_PROVIDER'),
+    model: envId('AI_MODEL'),
+    baseUrl: envId('AI_BASE_URL'),
+    systemPrompt:
+      envId('AI_SYSTEM_PROMPT') ||
+      'You are a helpful, friendly AI assistant in the Discord server "{server}". Keep replies concise, clear, and suitable for a community chat.',
+    maxTokens: envInt('AI_MAX_TOKENS', 1024),
+    timeoutMs: envInt('AI_TIMEOUT_MS', 30_000),
+    cooldownMs: envInt('AI_COOLDOWN_MS', 5_000),
+    historyTurns: envInt('AI_HISTORY_TURNS', 6),
   },
 
   // Optional data folder. Defaults to ./data next to this file.

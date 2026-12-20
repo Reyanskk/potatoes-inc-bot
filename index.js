@@ -17,6 +17,7 @@ const {
 const path = require('path');
 const fs = require('fs');
 const config = require('./config');
+const { AiError, askAi, providerLabel, resolveProvider } = require('./ai');
 const { version: BOT_VERSION } = require('./package.json');
 
 const COLOR = config.embedColor;
@@ -467,6 +468,25 @@ const commands = [
     .setName('ticketpanel')
     .setDescription('Post the ticket panel (Create Ticket button)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+  new SlashCommandBuilder()
+    .setName('ai')
+    .setDescription('Chat with the AI assistant')
+    .addStringOption((option) =>
+      option
+        .setName('prompt')
+        .setDescription('What do you want to ask?')
+        .setMaxLength(2000),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName('private')
+        .setDescription('Only you can see the answer (default false)'),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName('reset')
+        .setDescription('Forget this conversation in this channel and start fresh'),
+    ),
   new SlashCommandBuilder()
     .setName('version')
     .setDescription('Show the bot version and uptime'),
@@ -4229,6 +4249,204 @@ async function handleDropsCommand(interaction) {
 }
 
 // ---------------------------------------------------------------------------
+// AI chat: /ai
+// Keeps a short in-memory conversation per user + channel + mode. Gemini uses
+// server-side interaction IDs; OpenAI-compatible providers get the last turns.
+// ---------------------------------------------------------------------------
+
+const aiConversations = new Map();
+const aiCooldowns = new Map();
+const AI_MAX_CONVERSATIONS = 500;
+const AI_EMBED_CHUNK_CHARS = 1800;
+const AI_EMBED_MAX_CHARS = 5400;
+
+function aiConversationKey(interaction, isPrivate) {
+  return [
+    interaction.guildId || 'dm',
+    interaction.channelId || 'dm',
+    interaction.user.id,
+    isPrivate ? 'private' : 'public',
+  ].join(':');
+}
+
+function aiSystemPromptFor(guild) {
+  const template =
+    String(config.ai.systemPrompt || '').trim() ||
+    'You are a helpful, friendly AI assistant. Keep replies concise and suitable for a community chat.';
+  return template.replaceAll('{server}', guild?.name || 'Discord');
+}
+
+function splitAiReply(
+  text,
+  chunkSize = AI_EMBED_CHUNK_CHARS,
+  maxChars = AI_EMBED_MAX_CHARS,
+) {
+  let remaining = String(text || '').trim();
+  if (!remaining) return [];
+  if (remaining.length > maxChars) {
+    remaining = `${remaining.slice(0, maxChars - 1).trimEnd()}…`;
+  }
+
+  const chunks = [];
+  while (remaining) {
+    if (remaining.length <= chunkSize) {
+      chunks.push(remaining);
+      break;
+    }
+    let cut = remaining.lastIndexOf('\n', chunkSize);
+    if (cut < Math.floor(chunkSize * 0.5)) {
+      cut = remaining.lastIndexOf(' ', chunkSize);
+    }
+    if (cut < Math.floor(chunkSize * 0.5)) cut = chunkSize;
+    const chunk = remaining.slice(0, cut).trimEnd();
+    if (chunk) chunks.push(chunk);
+    remaining = remaining.slice(cut).trimStart();
+  }
+  return chunks;
+}
+
+function buildAiEmbeds(text, footer) {
+  const chunks = splitAiReply(text);
+  return chunks.map((chunk, index) => {
+    const embed = { color: COLOR, description: chunk };
+    if (index === 0) embed.title = '🤖 AI';
+    if (index === chunks.length - 1 && footer) {
+      embed.footer = { text: String(footer).slice(0, 2048) };
+    }
+    return embed;
+  });
+}
+
+function pruneAiState() {
+  const now = Date.now();
+  for (const [userId, until] of aiCooldowns) {
+    if (until <= now) aiCooldowns.delete(userId);
+  }
+  if (aiConversations.size <= AI_MAX_CONVERSATIONS) return;
+  const oldest = [...aiConversations.entries()].sort(
+    (a, b) => (a[1].updatedAt || 0) - (b[1].updatedAt || 0),
+  );
+  const removeCount = aiConversations.size - AI_MAX_CONVERSATIONS;
+  for (let index = 0; index < removeCount; index++) {
+    aiConversations.delete(oldest[index][0]);
+  }
+}
+
+async function handleAiCommand(interaction) {
+  const prompt = String(interaction.options.getString('prompt') ?? '').trim();
+  const isPrivate = Boolean(interaction.options.getBoolean('private'));
+  const shouldReset = Boolean(interaction.options.getBoolean('reset'));
+  const publicKey = aiConversationKey(interaction, false);
+  const privateKey = aiConversationKey(interaction, true);
+
+  if (shouldReset) {
+    aiConversations.delete(publicKey);
+    aiConversations.delete(privateKey);
+    if (!prompt) {
+      return respond(
+        interaction,
+        '🧹 Cleared your AI conversation in this channel. Ask me something new with `/ai prompt:...`.',
+      );
+    }
+  }
+
+  if (!prompt) {
+    return respond(
+      interaction,
+      'Ask me something with `/ai prompt:...` — or clear our chat with `/ai reset:true`.',
+    );
+  }
+
+  if (!config.ai.apiKey) {
+    return respond(
+      interaction,
+      'AI chat isn’t configured yet. Add a free `AI_API_KEY` in the server variables (Google Gemini, Groq, or OpenRouter) and restart the bot.',
+    );
+  }
+
+  const providerInfo = resolveProvider(config.ai);
+  if (providerInfo.error) return respond(interaction, providerInfo.error);
+
+  const now = Date.now();
+  const cooldownMs = Math.max(0, Number(config.ai.cooldownMs) || 0);
+  const cooldownUntil = aiCooldowns.get(interaction.user.id) || 0;
+  if (cooldownMs > 0 && cooldownUntil > now) {
+    const seconds = Math.max(1, Math.ceil((cooldownUntil - now) / 1000));
+    return respond(interaction, `⏳ Slow down — you can ask the AI again in **${seconds}s**.`);
+  }
+  if (cooldownMs > 0) {
+    aiCooldowns.set(interaction.user.id, now + cooldownMs);
+    if (aiCooldowns.size > 2000) pruneAiState();
+  }
+
+  await interaction.deferReply({ ephemeral: isPrivate });
+
+  const key = isPrivate ? privateKey : publicKey;
+  const historyTurnsRaw = Number(config.ai.historyTurns);
+  const historyTurns = Number.isFinite(historyTurnsRaw)
+    ? Math.min(20, Math.max(0, Math.floor(historyTurnsRaw)))
+    : 6;
+  const conversation = aiConversations.get(key) || {
+    messages: [],
+    previousInteractionId: null,
+    updatedAt: now,
+  };
+
+  try {
+    const result = await askAi({
+      settings: {
+        ...config.ai,
+        provider: providerInfo.provider,
+        systemPrompt: aiSystemPromptFor(interaction.guild),
+      },
+      prompt,
+      history: conversation.messages,
+      previousInteractionId: historyTurns > 0 ? conversation.previousInteractionId : null,
+    });
+
+    if (result.provider === 'gemini') {
+      conversation.previousInteractionId = historyTurns > 0 ? result.interactionId : null;
+      conversation.messages = [];
+    } else if (historyTurns > 0) {
+      conversation.messages.push(
+        { role: 'user', content: prompt },
+        { role: 'assistant', content: result.text },
+      );
+      const maxMessages = historyTurns * 2;
+      if (conversation.messages.length > maxMessages) {
+        conversation.messages.splice(0, conversation.messages.length - maxMessages);
+      }
+      conversation.previousInteractionId = null;
+    } else {
+      conversation.messages = [];
+      conversation.previousInteractionId = null;
+    }
+
+    conversation.updatedAt = Date.now();
+    aiConversations.set(key, conversation);
+    pruneAiState();
+
+    const footer = `${providerLabel(result.provider)} · ${result.model}`;
+    await interaction.editReply({
+      embeds: buildAiEmbeds(result.text, footer),
+      allowedMentions: { parse: [] },
+    });
+  } catch (error) {
+    console.warn('AI chat request failed:', error?.detail || error?.message || error);
+    const message =
+      error instanceof AiError
+        ? error.message
+        : 'Something went wrong talking to the AI. Try again in a moment.';
+    await interaction
+      .editReply({
+        embeds: [textEmbed(message)],
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Client setup and handlers
 // ---------------------------------------------------------------------------
 
@@ -4432,6 +4650,14 @@ function registerClientHandlers(candidate) {
                     ].join('\n'),
                   },
                   {
+                    name: 'AI Chat',
+                    value: [
+                      '`/ai prompt:...` — chat with the AI assistant',
+                      '`/ai prompt:... private:true` — answer only you can see',
+                      '`/ai reset:true` — clear your conversation in this channel',
+                    ].join('\n'),
+                  },
+                  {
                     name: 'Drops',
                     value: [
                       '`/drop role duration [winners] [color] [hoist]` — temporary role with a Claim button; auto-deletes when time is up *(Manage Roles)*',
@@ -4536,6 +4762,10 @@ function registerClientHandlers(candidate) {
 
         case 'drops':
           await handleDropsCommand(interaction);
+          break;
+
+        case 'ai':
+          await handleAiCommand(interaction);
           break;
 
         case 'version': {
