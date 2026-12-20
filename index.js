@@ -3854,15 +3854,16 @@ async function handleDropCommand(interaction) {
       (guildSetup(guild.id).ownerRoleId
         ? guild.roles.cache.get(guildSetup(guild.id).ownerRoleId)
         : null) || findRoleByName(guild, 'Owner');
+    const ownerRoleId = ownerRole?.id || null;
+    const ownerHighestRoleId = ownerMember?.roles?.highest?.id || null;
     const ownerPosition = Math.max(
       ownerRole?.position ?? 0,
       ownerMember?.roles?.highest?.position ?? 0,
     );
-    const desiredPosition = ownerPosition + 1;
     const botPosition = me.roles.highest.position;
-    if (botPosition <= desiredPosition) {
+    if (botPosition <= ownerPosition) {
       return reply(
-        'I can’t place the drop role above **Owner** because my highest role needs to sit above Owner. Move my bot role above **Owner** and try again.',
+        'I can’t place a drop role above **Owner** because my highest role sits at or below Owner. Move my bot role above **Owner** and try again.',
       );
     }
 
@@ -3883,27 +3884,51 @@ async function handleDropCommand(interaction) {
       );
     }
 
-    try {
-      if (role.position !== desiredPosition) {
-        await role.setPosition(
-          desiredPosition,
-          `Place drop #${dropId} above Owner`,
-        );
+    // New roles are inserted just below the bot's highest role — which is
+    // already above Owner even when the bot role sits directly on top of
+    // Owner. Creating the role shifts Owner down one slot, so refresh all
+    // roles and check the real positions instead of the old ones.
+    let freshRoles = await guild.roles.fetch().catch(() => guild.roles.cache);
+    const currentRole = () =>
+      freshRoles.get(role.id) || guild.roles.cache.get(role.id) || role;
+    const ownerPositionNow = () => {
+      const namedOwner = ownerRoleId ? freshRoles.get(ownerRoleId) : null;
+      const highestOwner = ownerHighestRoleId
+        ? freshRoles.get(ownerHighestRoleId)
+        : null;
+      return Math.max(namedOwner?.position ?? 0, highestOwner?.position ?? 0);
+    };
+    const botPositionNow = () =>
+      guild.members.me?.roles.highest.position ?? botPosition;
+
+    let placedRole = currentRole();
+    let ownerPositionAfter = ownerPositionNow();
+    if (placedRole.position <= ownerPositionAfter) {
+      const target = ownerPositionAfter + 1;
+      if (target < botPositionNow()) {
+        try {
+          await placedRole.setPosition(target, `Place drop #${dropId} above Owner`);
+        } catch (error) {
+          console.warn(`Could not position drop role ${role.id} above Owner:`, error.message);
+        }
+        freshRoles = await guild.roles.fetch().catch(() => guild.roles.cache);
+        placedRole = currentRole();
+        ownerPositionAfter = ownerPositionNow();
       }
-    } catch (error) {
-      console.warn(`Could not position drop role ${role.id} above Owner:`, error.message);
     }
-    const refreshed = await guild.roles.fetch(role.id).catch(() => null);
-    if (refreshed) role = refreshed;
-    const botPositionAfter = guild.members.me?.roles.highest.position ?? botPosition;
-    if (role.position <= ownerPosition || role.position >= botPositionAfter) {
-      await role
+
+    if (
+      placedRole.position <= ownerPositionAfter ||
+      placedRole.position >= botPositionNow()
+    ) {
+      await placedRole
         .delete('Drop role could not be placed above Owner below the bot role')
         .catch(() => {});
       return reply(
-        'I couldn’t place the temporary role above **Owner** and below my highest role. Move my bot role above **Owner** and try again.',
+        'I couldn’t place the temporary role above **Owner** and below my highest role. Check that my bot role has **Manage Roles** and sits above **Owner** with room for the drop role.',
       );
     }
+    role = placedRole;
 
     const now = Date.now();
     const drop = {

@@ -58,7 +58,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 `/drop role:"Drop King" duration:1h [winners:1] [color:#ffcc00] [hoist:false]` creates a fresh temporary role (no permissions, not mentionable) and posts a public drop embed with a **🎁 Claim** button in the current channel.
 
-- The drop role is positioned **directly above the Owner role** in the role hierarchy (and above the server owner’s highest role), while staying below the bot’s highest role so the bot can assign and delete it. The bot’s role must sit above **Owner**; otherwise `/drop` explains what to move.
+- The drop role is positioned **directly above the Owner role** in the role hierarchy (and above the server owner’s highest role), while staying below the bot’s highest role so the bot can assign and delete it. The bot’s role only needs to sit above **Owner** — even when it sits directly on top of Owner, the new drop role is inserted between them automatically. If the bot’s role is at or below Owner, `/drop` explains what to move.
 - The first `winners` unique members to click **Claim** get the role; the button disables once all spots are taken.
 - The role is automatically **deleted** when the timer ends — Discord removes it from everyone who had it. The bot also updates the drop message and posts an ended notice.
 - Durations: `10s`–`30d` (e.g. `10m`, `1h`, `2d`). Winners: 1–25 (default 1). Color accepts `#ffcc00`, `ffcc00`, or short `#fc0`; omit `color` and the role gets a random vibrant color (the embed matches it). Duplicate active role names and existing server roles with the same name are rejected.
