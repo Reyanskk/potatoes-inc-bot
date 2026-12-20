@@ -3904,7 +3904,9 @@ async function handleDropCommand(interaction) {
     let placedRole = currentRole();
     let ownerPositionAfter = ownerPositionNow();
     if (placedRole.position <= ownerPositionAfter) {
-      const target = ownerPositionAfter + 1;
+      // Moving a role to Owner's current position inserts it directly above
+      // Owner and shifts Owner down one slot (positions are like list indexes).
+      const target = ownerPositionAfter;
       if (target < botPositionNow()) {
         try {
           await placedRole.setPosition(target, `Place drop #${dropId} above Owner`);
