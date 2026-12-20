@@ -49,6 +49,13 @@ class AiError extends Error {
   }
 }
 
+function cleanSecret(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+}
+
 function normalizeProviderName(value) {
   const key = String(value || '')
     .trim()
@@ -67,7 +74,7 @@ function resolveProvider(settings = {}) {
   }
   if (explicit) return { provider: explicit };
 
-  const apiKey = String(settings.apiKey || '').trim();
+  const apiKey = cleanSecret(settings.apiKey);
   if (String(settings.baseUrl || '').trim()) return { provider: 'openai' };
   if (/^gsk_/i.test(apiKey)) return { provider: 'groq' };
   if (/^sk-or-/i.test(apiKey)) return { provider: 'openrouter' };
@@ -93,14 +100,25 @@ function providerLabel(provider) {
 }
 
 function errorDetail(data, fallbackText) {
-  if (data && typeof data === 'object') {
-    const err = data.error;
+  const candidates = Array.isArray(data) ? data : [data];
+  for (const item of candidates) {
+    if (!item) continue;
+    if (typeof item === 'string' && item.trim()) return item.trim();
+    if (typeof item !== 'object') continue;
+    const err = item.error;
     if (typeof err === 'string' && err.trim()) return err.trim();
     if (err && typeof err === 'object') {
       if (typeof err.message === 'string' && err.message.trim()) return err.message.trim();
+      if (Array.isArray(err.details)) {
+        for (const detail of err.details) {
+          if (detail && typeof detail.message === 'string' && detail.message.trim()) {
+            return detail.message.trim();
+          }
+        }
+      }
       if (err.error && typeof err.error.message === 'string') return err.error.message.trim();
     }
-    if (typeof data.message === 'string' && data.message.trim()) return data.message.trim();
+    if (typeof item.message === 'string' && item.message.trim()) return item.message.trim();
   }
   return String(fallbackText || '').trim();
 }
@@ -140,9 +158,13 @@ async function fetchJson(url, options, timeoutMs, fetchImpl) {
   }
 
   if (!response.ok) {
-    let message = 'The AI request was rejected. Check the AI configuration and try again.';
+    const detail = errorDetail(data, raw) || response.statusText || 'Request failed';
+    const detailText = String(detail);
+    const matchable = `${detailText} ${String(raw).slice(0, 1000)}`;
+    let message = `The AI request was rejected (HTTP ${response.status}). Check the AI configuration and try again.`;
     if (response.status === 401 || response.status === 403) {
-      message = 'The AI API key was rejected. Check `AI_API_KEY` in the server variables.';
+      message =
+        'The AI API key was rejected or doesn’t have access. Check `AI_API_KEY` and its API restrictions.';
     } else if (response.status === 402) {
       message = 'The AI service quota or credits ran out. Check your provider account.';
     } else if (response.status === 429) {
@@ -150,12 +172,20 @@ async function fetchJson(url, options, timeoutMs, fetchImpl) {
     } else if (response.status === 404) {
       message =
         'The AI model or endpoint wasn’t found. Check `AI_PROVIDER`, `AI_MODEL`, and `AI_BASE_URL`.';
+    } else if (
+      response.status === 400 &&
+      /API_KEY_INVALID|API key not valid|invalid api key|API key expired/i.test(matchable)
+    ) {
+      message =
+        'The AI API key is invalid or expired. Copy a fresh key from the provider dashboard into `AI_API_KEY` and restart.';
+    } else if (/SERVICE_DISABLED|has not been used in project|is disabled/i.test(matchable)) {
+      message =
+        'The AI API isn’t enabled for this key’s project. Enable the Generative Language API or create a new key in AI Studio.';
     }
-    const detail = errorDetail(data, raw) || response.statusText || 'Request failed';
     throw new AiError(message, {
       code: 'http',
       status: response.status,
-      detail: `HTTP ${response.status}: ${String(detail).slice(0, 500)}`,
+      detail: `HTTP ${response.status}: ${detailText.slice(0, 500)}`,
     });
   }
 
@@ -166,14 +196,19 @@ async function fetchJson(url, options, timeoutMs, fetchImpl) {
     });
   }
 
-  if (data.error) {
+  const payload =
+    Array.isArray(data) && data.length === 1 && data[0] && typeof data[0] === 'object'
+      ? data[0]
+      : data;
+
+  if (payload.error) {
     throw new AiError('The AI service returned an error. Try again in a moment.', {
       code: 'provider',
-      detail: String(errorDetail(data, 'Provider returned an error')).slice(0, 500),
+      detail: String(errorDetail(payload, 'Provider returned an error')).slice(0, 500),
     });
   }
 
-  return data;
+  return payload;
 }
 
 function extractGeminiReply(data) {
@@ -365,7 +400,7 @@ async function askAi({
   if (resolved.error) throw new AiError(resolved.error, { code: 'config' });
 
   const provider = resolved.provider;
-  const apiKey = String(settings.apiKey || '').trim();
+  const apiKey = cleanSecret(settings.apiKey);
   if (!apiKey) {
     throw new AiError('AI chat isn’t configured yet. Add `AI_API_KEY` to the server variables.', {
       code: 'config',
