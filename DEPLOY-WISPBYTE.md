@@ -48,6 +48,10 @@ In **Startup / Server Configuration**, add:
 | `AI_MODEL` | optional — override the model (defaults: `gemini-helium`, `openai/gpt-oss-20b`, `openrouter/free`) |
 | `AI_BASE_URL` | optional — OpenAI-compatible base URL (used with `AI_PROVIDER=openai`) |
 | `AI_SYSTEM_PROMPT` | optional — custom AI instructions; `{server}` becomes the server name |
+| `WEB_PORT` | optional — port for the landing page + status page. Set it to the port after `:` in the server's **Address** (e.g. `12345`) |
+| `PORT` | optional — fallback name for `WEB_PORT` |
+| `WEB_ENABLED` | optional — `true`/`false` to force the web page on/off (default: on when a port is set) |
+| `DISCORD_INVITE_URL` | optional — server invite for the **Join our Discord** button (`https://discord.gg/...`) |
 
 Startup command:
 
@@ -65,12 +69,19 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 
 1. Start the server.
 2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered … slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.2.2**.
+3. Run `/version` in the new server — it should show **v1.2.3**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Test drops with `/drop role:"Test Drop" duration:1m winners:1` — click **Claim**, then confirm the role is deleted and the drop message updates when the minute is up. Use `/drops cancel id` to clean up immediately.
 6. Test staff ranks with `/promote user:@someone reason:test` / `/demote user:@someone reason:test` (uses existing Moderator/Admin/Owner roles; never creates roles). Make sure the bot’s role sits above the ranks it needs to assign.
 7. Add a free AI key as `AI_API_KEY` (e.g. https://aistudio.google.com/api-keys, https://console.groq.com/keys, or https://openrouter.ai/keys) and restart. Test `/ai prompt:hello`, `/ai prompt:tell me a joke private:true`, and `/ai reset:true`. If the provider isn’t detected automatically, set `AI_PROVIDER` and optionally `AI_MODEL`.
 8. Set the optional ticket/welcome variables and restart after adding them.
+9. **Landing page + live status (free subdomain):**
+   - On the server's main page, find **Address** (e.g. `node.wispbyte.com:12345`) and note the port number after `:`.
+   - Add `WEB_PORT=12345` (your number) in Startup variables, then restart. The console should log `Web page listening on http://localhost:12345`.
+   - Open the server's **Subdomains** page (beta) and add a free subdomain linked to this server/port.
+   - Open the subdomain URL — you should see the Potatoes INC. landing page and live status (`/api/status`). The dashboard should show **Bot online**, the version, uptime, ping, servers, members, and slash command count. Click **Refresh** to confirm it updates.
+   - Optional: set `DISCORD_INVITE_URL=https://discord.gg/...` to show the **Join our Discord** button.
+   - Remember the `.wispbyte.com` domain (or server IP:port page) only shows this page while the bot process is running and listening on that exact port.
 
 ## Troubleshooting
 

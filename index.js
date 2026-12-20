@@ -18,10 +18,12 @@ const path = require('path');
 const fs = require('fs');
 const config = require('./config');
 const { AiError, askAi, providerLabel, resolveProvider } = require('./ai');
+const { startWebServer } = require('./web');
 const { version: BOT_VERSION } = require('./package.json');
 
 const COLOR = config.embedColor;
 let client;
+let webServer = null;
 
 function textEmbed(description, extra = {}) {
   return { color: COLOR, description, ...extra };
@@ -4450,6 +4452,57 @@ async function handleAiCommand(interaction) {
 // Client setup and handlers
 // ---------------------------------------------------------------------------
 
+const WEB_INVITE_PERMISSIONS = '268553232';
+
+function buildPublicStatus() {
+  const current = client;
+  const online = Boolean(current?.isReady?.());
+  const user = current?.user || null;
+  const guilds = current?.guilds?.cache;
+  const guildCount = guilds ? guilds.size : 0;
+  const memberCount = guilds
+    ? guilds.reduce((total, guild) => total + (Number(guild.memberCount) || 0), 0)
+    : 0;
+
+  const appId = (user && user.id) || config.clientId || '1583443029245825064';
+  const botInviteUrl = appId
+    ? `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(appId)}&permissions=${WEB_INVITE_PERMISSIONS}&integration_type=0&scope=${encodeURIComponent('bot applications.commands')}`
+    : '';
+
+  let name = 'Potatoes INC.';
+  let username = '';
+  let tag = '';
+  let avatar = '';
+  if (user) {
+    name = user.displayName || user.username || name;
+    username = user.username || '';
+    tag = user.tag || username;
+    avatar =
+      typeof user.displayAvatarURL === 'function'
+        ? user.displayAvatarURL({ extension: 'png', size: 256 })
+        : '';
+  }
+
+  const ping = Number(current?.ws?.ping);
+  const pingMs = online && Number.isFinite(ping) && ping >= 0 ? ping : 0;
+
+  return {
+    online,
+    version: BOT_VERSION,
+    uptimeSeconds: online ? Math.floor((Number(current.uptime) || 0) / 1000) : 0,
+    pingMs,
+    guildCount,
+    memberCount,
+    commandCount: commands.length,
+    bot: { id: appId, name, username, tag: tag || username, avatar },
+    nodeVersion: process.version,
+    discordJsVersion,
+    inviteUrl: config.web.inviteUrl || '',
+    botInviteUrl,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function createClient({ members = false, content = false } = {}) {
   const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages];
   if (members) intents.push(GatewayIntentBits.GuildMembers);
@@ -4815,6 +4868,14 @@ function registerClientHandlers(candidate) {
 
 async function shutdown(signal) {
   console.log(`Received ${signal}, shutting down...`);
+  if (webServer) {
+    const server = webServer;
+    webServer = null;
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+    });
+  }
   if (client) await Promise.resolve(client.destroy()).catch(() => {});
   process.exit(0);
 }
@@ -4834,6 +4895,14 @@ async function start() {
   loadQuotes();
   loadBirthdays();
   loadDrops();
+
+  if (config.web.enabled) {
+    webServer = await startWebServer({
+      getStatus: buildPublicStatus,
+      port: config.web.port,
+      host: config.web.host,
+    });
+  }
 
   const plans = [
     { members: true, content: true },

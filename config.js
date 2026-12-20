@@ -12,6 +12,14 @@ function envInt(name, fallback) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
+function envBool(name, fallback) {
+  const raw = envId(name).toLowerCase();
+  if (!raw) return fallback;
+  if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
+  if (['0', 'false', 'no', 'off'].includes(raw)) return false;
+  return fallback;
+}
+
 module.exports = {
   token: envId('DISCORD_TOKEN'),
   clientId: envId('CLIENT_ID'),
@@ -110,6 +118,19 @@ module.exports = {
     timeoutMs: envInt('AI_TIMEOUT_MS', 30_000),
     cooldownMs: envInt('AI_COOLDOWN_MS', 5_000),
     historyTurns: envInt('AI_HISTORY_TURNS', 6),
+  },
+
+  // Public landing page + live bot status. On Wispbyte, set WEB_PORT (or PORT)
+  // to the port shown after ":" in the server's Address, then link the free
+  // subdomain to the server. Disabled locally until a port or WEB_ENABLED is set.
+  web: {
+    enabled: envBool(
+      'WEB_ENABLED',
+      Boolean(envId('WEB_PORT') || envId('PORT') || envId('SERVER_PORT')),
+    ),
+    port: envInt('WEB_PORT', envInt('PORT', envInt('SERVER_PORT', 3000))),
+    host: envId('WEB_HOST') || '0.0.0.0',
+    inviteUrl: envId('DISCORD_INVITE_URL'),
   },
 
   // Optional data folder. Defaults to ./data next to this file.

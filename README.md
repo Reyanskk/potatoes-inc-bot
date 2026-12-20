@@ -81,6 +81,18 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 - Cooldown: 5 seconds per user by default (`AI_COOLDOWN_MS`). Replies have mentions disabled so the AI can’t ping `@everyone` or roles.
 - If `AI_API_KEY` is missing, `/ai` replies with setup instructions. Free tiers have rate limits, and free-provider data-use terms apply — don’t paste passwords or private tokens into `/ai`.
 
+### Landing page & live status dashboard (`web.js`)
+
+The bot includes a small built-in web server (only Node built-ins — no extra npm packages) that serves a public **landing page + live status dashboard** for Potatoes INC. and exposes the bot's live status as JSON. It runs inside the same process as the Discord bot, so you don't need a second Wispbyte server.
+
+- **Local preview first:** `npm run preview` → open http://localhost:4173 (uses sample data; does not connect to Discord).
+- **Enable with the real bot:** set `WEB_PORT` (or `PORT` / `SERVER_PORT`) to the server's port, or set `WEB_ENABLED=true`. When no port variable is set, the web page stays off.
+- **On Wispbyte:** set `WEB_PORT` (or `PORT`) to the port shown after `:` in the server's **Address** (e.g. `node.wispbyte.com:12345` → `12345`). Add a free subdomain from the server's **Subdomains** page, restart, and open the subdomain. The web server binds to `0.0.0.0` by default (`WEB_HOST`).
+- **What it shows:** landing page with bot features and command reference, plus live status from `GET /api/status` — online/offline, version, uptime, WebSocket ping, servers, members reached, slash command count, Node.js and discord.js versions, bot avatar/name, and invite links. The dashboard refreshes every 15 seconds (the uptime ticks every second) and also has a **Refresh** button.
+- **Endpoints:** `GET /` (landing page), `GET /api/status` (JSON, `no-store`), `GET /api/health`. Only `GET`/`HEAD` are allowed.
+- **Invite buttons:** **Invite the Bot** uses the bot's application ID. **Join our Discord** only appears when `DISCORD_INVITE_URL` is set to a valid `https://discord.gg/...` invite.
+- The page is read-only and uses a strict Content Security Policy; no secrets or tokens are ever exposed in the page, status JSON, or logs.
+
 ### Moderation
 
 - Prefix commands work with `p!`, `P!`, `p`, `P` — e.g. `p!warn @user reason`, `P timeout @user 10m`, `P!ban @user`, `p!purge 25`, `p!slowmode 10s`, `p!lock`, `p!unlock`, `p!unban <id>`, `p!help`.
@@ -166,6 +178,11 @@ Copy `.env.example` to `.env` and fill in:
 | `AI_COOLDOWN_MS` | Optional | Per-user cooldown in milliseconds (default `5000`; `0` disables) |
 | `AI_HISTORY_TURNS` | Optional | Conversation turns remembered per user/channel/mode for OpenAI-compatible providers (default `6`; `0` disables memory) |
 | `AI_TIMEOUT_MS` | Optional | Provider request timeout in milliseconds (default `30000`) |
+| `WEB_ENABLED` | Optional | Turn the landing page/status server on (`true`) or off (`false`). Defaults to on when a web port is set |
+| `WEB_PORT` | Optional | Port for the landing page/status server (on Wispbyte: the port after `:` in **Address**) |
+| `PORT` / `SERVER_PORT` | Optional | Fallback port names for `WEB_PORT` (useful on hosts that inject `PORT`) |
+| `WEB_HOST` | Optional | Interface to bind (default `0.0.0.0`; use `127.0.0.1` for local-only) |
+| `DISCORD_INVITE_URL` | Optional | Server invite shown as **Join our Discord** on the landing page (`https://discord.gg/...`) |
 | `DATA_DIR` | Optional | State folder (defaults to `./data`) |
 
 Only `DISCORD_TOKEN` and `AI_API_KEY` are secrets. Keep `.env` out of Git.

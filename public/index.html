@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Potatoes INC. — friends server and custom Discord bot with AI chat, temporary role drops, staff ranks, moderation, levels, quotes and more."
+    />
+    <meta name="theme-color" content="#0b0f0c" />
+    <title>Potatoes INC. — Discord Community &amp; Bot</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page-glow page-glow-one" aria-hidden="true"></div>
+    <div class="page-glow page-glow-two" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="Potatoes INC. home">
+          <span class="brand-mark" aria-hidden="true">🥔</span>
+          <span class="brand-text">
+            <strong>Potatoes INC.</strong>
+            <small>By Reyansk</small>
+          </span>
+        </a>
+        <nav class="nav" aria-label="Main navigation">
+          <a href="#features">Features</a>
+          <a href="#commands">Commands</a>
+          <a href="#status">Status</a>
+        </nav>
+        <a class="header-cta js-bot-invite" href="#" target="_blank" rel="noopener noreferrer">
+          Invite Bot
+        </a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero container">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="pulse-dot" aria-hidden="true"></span> Friends server · Custom Discord bot</span>
+          <h1>A chill server, powered by a very capable potato.</h1>
+          <p class="hero-lead">
+            Potatoes INC. is our friends’ hangout with a custom-built Discord bot: AI chat,
+            temporary role drops, staff ranks, moderation, levels, quotes, polls and more.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary js-server-invite" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              Join our Discord
+            </a>
+            <a class="btn btn-secondary js-bot-invite" href="#" target="_blank" rel="noopener noreferrer">
+              Invite the Bot
+            </a>
+            <a class="btn btn-ghost" href="#status">See live status</a>
+          </div>
+          <div class="hero-meta">
+            <span>⚡ Free AI chat</span>
+            <span>🎁 Role drops</span>
+            <span>🛡️ Full moderation</span>
+          </div>
+        </div>
+
+        <aside class="hero-card glass" aria-label="Live bot status preview">
+          <div class="card-topline">
+            <span class="live-badge" id="hero-live-badge">
+              <span class="status-dot" id="hero-status-dot" aria-hidden="true"></span>
+              <span id="hero-status-label">Connecting…</span>
+            </span>
+            <span class="version-pill" id="hero-version">v—</span>
+          </div>
+          <div class="bot-identity">
+            <div class="avatar-wrap">
+              <img id="hero-avatar" class="avatar" alt="" hidden />
+              <span class="avatar-fallback" id="hero-avatar-fallback" aria-hidden="true">🥔</span>
+            </div>
+            <div>
+              <strong id="hero-bot-name">Potatoes INC.</strong>
+              <span class="muted" id="hero-bot-username">Loading bot info…</span>
+            </div>
+          </div>
+          <div class="mini-stats">
+            <div>
+              <span class="mini-label">Uptime</span>
+              <strong id="hero-uptime">—</strong>
+            </div>
+            <div>
+              <span class="mini-label">Ping</span>
+              <strong id="hero-ping">—</strong>
+            </div>
+            <div>
+              <span class="mini-label">Servers</span>
+              <strong id="hero-guilds">—</strong>
+            </div>
+            <div>
+              <span class="mini-label">Members</span>
+              <strong id="hero-members">—</strong>
+            </div>
+          </div>
+          <div class="card-foot">
+            <span class="muted">Live status refreshes automatically</span>
+            <a href="#status">Details →</a>
+          </div>
+        </aside>
+      </section>
+
+      <section class="stats-strip container" aria-label="Live server numbers">
+        <div class="stat-card glass">
+          <span class="stat-icon" aria-hidden="true">👥</span>
+          <div>
+            <span class="stat-label">Members reached</span>
+            <strong class="stat-value" id="stat-members">—</strong>
+          </div>
+        </div>
+        <div class="stat-card glass">
+          <span class="stat-icon" aria-hidden="true">🌐</span>
+          <div>
+            <span class="stat-label">Servers</span>
+            <strong class="stat-value" id="stat-guilds">—</strong>
+          </div>
+        </div>
+        <div class="stat-card glass">
+          <span class="stat-icon" aria-hidden="true">⚙️</span>
+          <div>
+            <span class="stat-label">Slash commands</span>
+            <strong class="stat-value" id="stat-commands">—</strong>
+          </div>
+        </div>
+        <div class="stat-card glass">
+          <span class="stat-icon" aria-hidden="true">⏱️</span>
+          <div>
+            <span class="stat-label">Uptime</span>
+            <strong class="stat-value" id="stat-uptime">—</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="section container" id="features">
+        <div class="section-heading">
+          <span class="eyebrow">What the bot can do</span>
+          <h2>Built for the community, not just another bot.</h2>
+          <p class="muted">
+            Everything below is already live on the server — slash commands, buttons, embeds and automatic tasks.
+          </p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">🤖</span>
+            <h3>AI Chat</h3>
+            <p>Ask anything with <code>/ai</code>. Supports free Gemini, Groq and OpenRouter keys, private answers and conversation memory.</p>
+            <span class="chip">/ai prompt:…</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">🎁</span>
+            <h3>Temporary Role Drops</h3>
+            <p>Start a timed drop with a Claim button. The first winners get the role, then the role auto-deletes when time is up.</p>
+            <span class="chip">/drop</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">📈</span>
+            <h3>Staff Ranks</h3>
+            <p>Promote or demote staff through existing server roles — hierarchy checks, audit logs and DMs included.</p>
+            <span class="chip">/promote · /demote</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">🛡️</span>
+            <h3>Moderation</h3>
+            <p>Warn, timeout, kick, ban, purge, slowmode, lock and unlock from slash or prefix commands with mod-log entries.</p>
+            <span class="chip">/moderate</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">⭐</span>
+            <h3>Levels &amp; XP</h3>
+            <p>Chat to earn XP with a cooldown, climb the leaderboard and collect automatic level reward roles.</p>
+            <span class="chip">/xp · /levels</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">🖼️</span>
+            <h3>Quote Cards</h3>
+            <p>Turn a message into a saved 1200×630 quote image with the speaker’s avatar, then browse quotes by number or author.</p>
+            <span class="chip">/makequote · /quote</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">📊</span>
+            <h3>Polls &amp; Birthdays</h3>
+            <p>Post native Discord polls with multiple-choice support and celebrate members with automatic birthday announcements.</p>
+            <span class="chip">/poll · /b-day</span>
+          </article>
+          <article class="feature-card glass">
+            <span class="feature-icon" aria-hidden="true">🎫</span>
+            <h3>Support Tickets</h3>
+            <p>One-click private ticket channels with staff claim/close buttons, confirmation prompts and saved ticket state.</p>
+            <span class="chip">/ticketpanel</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="section container" id="commands">
+        <div class="section-heading">
+          <span class="eyebrow">Command reference</span>
+          <h2>Everything at your fingertips.</h2>
+          <p class="muted">A quick look at the main slash commands. Use <code>/help</code> inside Discord for the full list.</p>
+        </div>
+        <div class="command-grid">
+          <article class="command-group glass">
+            <h3><span aria-hidden="true">🧭</span> General</h3>
+            <ul>
+              <li><code>/ping</code><span>Check latency</span></li>
+              <li><code>/help</code><span>List all commands</span></li>
+              <li><code>/serverinfo</code><span>Server details</span></li>
+              <li><code>/whois</code><span>Member info card</span></li>
+              <li><code>/version</code><span>Bot version &amp; uptime</span></li>
+            </ul>
+          </article>
+          <article class="command-group glass">
+            <h3><span aria-hidden="true">🛠️</span> Roles &amp; Staff</h3>
+            <ul>
+              <li><code>/addrole</code><span>Give a role</span></li>
+              <li><code>/removerole</code><span>Remove a role</span></li>
+              <li><code>/promote</code><span>Move staff up</span></li>
+              <li><code>/demote</code><span>Move staff down</span></li>
+              <li><code>/drop</code><span>Temporary role drop</span></li>
+              <li><code>/drops</code><span>Manage active drops</span></li>
+            </ul>
+          </article>
+          <article class="command-group glass">
+            <h3><span aria-hidden="true">💬</span> Community</h3>
+            <ul>
+              <li><code>/ai</code><span>Chat with the AI assistant</span></li>
+              <li><code>/xp</code><span>Level &amp; XP card</span></li>
+              <li><code>/levels</code><span>XP leaderboard</span></li>
+              <li><code>/poll</code><span>Create a poll</span></li>
+              <li><code>/b-day</code><span>Birthday tracking</span></li>
+              <li><code>/makequote</code><span>Create a quote card</span></li>
+              <li><code>/quote</code><span>Show saved quotes</span></li>
+            </ul>
+          </article>
+          <article class="command-group glass">
+            <h3><span aria-hidden="true">🔨</span> Moderation</h3>
+            <ul>
+              <li><code>/moderate</code><span>Warn, timeout, kick, ban, purge, lock…</span></li>
+              <li><code>p!warn</code><span>Prefix moderation commands</span></li>
+              <li><code>p!lock</code><span>Public lock notice</span></li>
+              <li><code>p!unlock</code><span>Reopen the channel</span></li>
+              <li><code>/ticketpanel</code><span>Post the support panel</span></li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="section container" id="status">
+        <div class="section-heading">
+          <span class="eyebrow">Live bot status</span>
+          <h2>Is the potato awake?</h2>
+          <p class="muted">Live data straight from the running Discord bot — refresh it any time.</p>
+        </div>
+
+        <div class="status-panel glass">
+          <div class="status-panel-head">
+            <div class="bot-identity">
+              <div class="avatar-wrap avatar-wrap-large">
+                <img id="status-avatar" class="avatar" alt="" hidden />
+                <span class="avatar-fallback" id="status-avatar-fallback" aria-hidden="true">🥔</span>
+              </div>
+              <div>
+                <strong id="status-bot-name">Potatoes INC.</strong>
+                <span class="muted" id="status-username">Loading…</span>
+              </div>
+            </div>
+            <div class="status-actions">
+              <span class="live-badge" id="status-live-badge">
+                <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+                <span id="status-label">Connecting…</span>
+              </span>
+              <button class="btn btn-small btn-ghost" id="status-refresh" type="button">
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div class="status-grid">
+            <div class="status-item">
+              <span class="status-label">Version</span>
+              <strong id="status-version">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Uptime</span>
+              <strong id="status-uptime">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">WebSocket ping</span>
+              <strong id="status-ping">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Servers</span>
+              <strong id="status-guilds">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Members reached</span>
+              <strong id="status-members">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Slash commands</span>
+              <strong id="status-commands">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Node.js</span>
+              <strong id="status-node">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">discord.js</span>
+              <strong id="status-discordjs">—</strong>
+            </div>
+          </div>
+
+          <div class="status-panel-foot">
+            <span class="muted" id="status-updated">Waiting for the first check…</span>
+            <span class="muted">Auto-refreshes every 15 seconds</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="cta container">
+        <div class="cta-card glass">
+          <div>
+            <span class="eyebrow">Come hang out</span>
+            <h2>Ready to join the server?</h2>
+            <p class="muted">Bring your friends, claim a drop, ask the AI something weird, and earn some XP.</p>
+          </div>
+          <div class="cta-actions">
+            <a class="btn btn-primary js-server-invite" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              Join our Discord
+            </a>
+            <a class="btn btn-secondary js-bot-invite" href="#" target="_blank" rel="noopener noreferrer">
+              Invite the Bot
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>🥔 Potatoes INC. · By Reyansk</span>
+        <span class="muted">Custom Discord bot · <span id="footer-version">v—</span></span>
+      </div>
+    </footer>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

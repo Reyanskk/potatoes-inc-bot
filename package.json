@@ -1,10 +1,11 @@
 {
   "name": "starter-bot",
-  "version": "1.2.2",
-  "description": "Lightweight Discord starter bot: utility commands, role management, tickets, AI chat, welcome and auto-replies",
+  "version": "1.2.3",
+  "description": "Lightweight Discord starter bot: utility commands, role management, tickets, AI chat, welcome messages, and a landing page with live bot status",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "preview": "node preview-web.js"
   },
   "engines": {
     "node": ">=18"
