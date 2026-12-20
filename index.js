@@ -409,7 +409,7 @@ const commands = [
     .addStringOption((option) =>
       option
         .setName('color')
-        .setDescription('Role color as hex, e.g. #ffcc00 (optional)')
+        .setDescription('Role color as hex, e.g. #ffcc00 (omit for a random color)')
         .setMaxLength(10),
     )
     .addBooleanOption((option) =>
@@ -3273,6 +3273,32 @@ function parseDropColor(value) {
   return { ok: false, color: null };
 }
 
+function randomDropColor() {
+  const hue = Math.random() * 360;
+  const saturation = 65 + Math.random() * 20;
+  const lightness = 50 + Math.random() * 10;
+  const c = (1 - Math.abs(2 * (lightness / 100) - 1)) * (saturation / 100);
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lightness / 100 - c / 2;
+
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+
+  const toByte = (value) => Math.max(0, Math.min(255, Math.round((value + m) * 255)));
+  return (toByte(r) << 16) | (toByte(g) << 8) | toByte(b);
+}
+
+function formatHexColor(color) {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+
 function dropDurationLabel(drop) {
   return formatDuration(Math.max(0, drop.expiresAt - drop.createdAt));
 }
@@ -3572,8 +3598,12 @@ async function handleDropCommand(interaction) {
 
   const colorResult = parseDropColor(interaction.options.getString('color'));
   if (!colorResult.ok) {
-    return respond(interaction, 'Use a hex color like `#ffcc00` (or leave it empty).');
+    return respond(
+      interaction,
+      'Use a hex color like `#ffcc00` (or leave it empty for a random color).',
+    );
   }
+  const color = colorResult.color ?? randomDropColor();
   const hoist = interaction.options.getBoolean('hoist') ?? false;
 
   await interaction.deferReply({ ephemeral: true });
@@ -3608,7 +3638,7 @@ async function handleDropCommand(interaction) {
     try {
       role = await guild.roles.create({
         name: roleName,
-        ...(colorResult.color !== null ? { color: colorResult.color } : {}),
+        color,
         hoist,
         mentionable: false,
         reason: `Temporary drop #${dropId} by ${interaction.user.tag}`,
@@ -3650,7 +3680,7 @@ async function handleDropCommand(interaction) {
       messageId: null,
       roleId: role.id,
       roleName,
-      color: colorResult.color,
+      color,
       hoist,
       winners,
       winnerIds: [],
@@ -3682,7 +3712,7 @@ async function handleDropCommand(interaction) {
 
     const expiresTs = Math.floor(drop.expiresAt / 1000);
     return reply(
-      `🎁 Drop **#${drop.id}** started in <#${channel.id}>!\n**Role:** **${role.name}**\n**Duration:** ${formatDuration(durationMs)} • **Winners:** ${winners}\nEnds <t:${expiresTs}:R>. Manage it with \`/drops list|cancel|extend\`.`,
+      `🎁 Drop **#${drop.id}** started in <#${channel.id}>!\n**Role:** **${role.name}** (${formatHexColor(color)})\n**Duration:** ${formatDuration(durationMs)} • **Winners:** ${winners}\nEnds <t:${expiresTs}:R>. Manage it with \`/drops list|cancel|extend\`.`,
     );
   });
 }

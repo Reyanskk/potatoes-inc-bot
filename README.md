@@ -48,7 +48,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 - The first `winners` unique members to click **Claim** get the role; the button disables once all spots are taken.
 - The role is automatically **deleted** when the timer ends — Discord removes it from everyone who had it. The bot also updates the drop message and posts an ended notice.
-- Durations: `10s`–`30d` (e.g. `10m`, `1h`, `2d`). Winners: 1–25 (default 1). Color accepts `#ffcc00`, `ffcc00`, or short `#fc0`. Duplicate active role names and existing server roles with the same name are rejected.
+- Durations: `10s`–`30d` (e.g. `10m`, `1h`, `2d`). Winners: 1–25 (default 1). Color accepts `#ffcc00`, `ffcc00`, or short `#fc0`; omit `color` and the role gets a random vibrant color (the embed matches it). Duplicate active role names and existing server roles with the same name are rejected.
 - `/drops list` shows active drops; `/drops cancel id` ends one now and deletes its role; `/drops extend id duration` adds time (capped at 30 days from now).
 - Active drops are saved in `data/drops.json` and checked every 15 seconds, so timers survive restarts. If a role is manually deleted early, the drop is cleaned up automatically.
 - Requires **Manage Roles** for the bot (its highest role must sit above the drop role) and for the staff member using `/drop` or `/drops`.

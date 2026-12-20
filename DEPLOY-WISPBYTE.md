@@ -60,7 +60,7 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 
 1. Start the server.
 2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered … slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.1.6**.
+3. Run `/version` in the new server — it should show **v1.1.7**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Test drops with `/drop role:"Test Drop" duration:1m winners:1` — click **Claim**, then confirm the role is deleted and the drop message updates when the minute is up. Use `/drops cancel id` to clean up immediately.
 6. Set the optional ticket/welcome variables and restart after adding them.
