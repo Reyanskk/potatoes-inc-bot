@@ -44,6 +44,20 @@ module.exports = {
     { level: 50, name: 'Level 50', color: 0xe67e22 },
   ],
 
+  // Staff rank ladder for /promote and /demote, bottom → top. Only roles that
+  // exist in the server are used (missing ranks are skipped).
+  staffLadder: [
+    'Trial Moderator',
+    'Moderator',
+    'Senior Moderator',
+    'Admin',
+    'Senior Admin',
+    'Owner',
+  ],
+
+  // Roles that can run /promote and /demote (server owner and Manage Roles work too).
+  promotionManagerRoles: ['Owner', 'Admin'],
+
   // Welcome message posted when a human member joins (needs Server Members intent).
   // Leave WELCOME_CHANNEL_ID empty to turn it off. Placeholders: {user}, {server}, {memberCount}.
   welcome: {

@@ -24,6 +24,8 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/whois [user]` | User info card: username, ID, nickname, timestamps, roles, highest role, timeout |
 | `/addrole user role` | Give a member a role *(requires Manage Roles)* |
 | `/removerole user role` | Remove a role from a member *(requires Manage Roles)* |
+| `/promote user [reason]` | Move a staff member up one staff rank *(Owner/Admin/Manage Roles)* |
+| `/demote user [reason]` | Move a staff member down one staff rank *(Owner/Admin/Manage Roles)* |
 | `/moderate …` | Warn / warnings / clearwarns / timeout / untimeout / kick / ban / unban / purge / slowmode / lock / unlock (also prefix `p!`, `P!`, `p`, `P`) |
 | `/xp [user]` | Level, XP progress, and XP rank |
 | `/levels` | Top 10 members by XP |
@@ -42,10 +44,21 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 `/makequote` renders a 1200×630 PNG quote card (dark gradient, person photo on the left with the quoted member’s profile picture in a circle over the face, right-aligned quote, `- name`, `@username`, watermark) using `@napi-rs/canvas` and bundled Poppins fonts, saves the quote to `data/quotes.json`, and posts it. `/quote` shows a random saved quote, `/quote id:3` a specific one, or `/quote user:@name` a random quote by that member. If the image renderer cannot load, it falls back to an embed.
 
+### Staff promotions
+
+`/promote user [reason]` moves a staff member up one rank on the staff ladder; `/demote user [reason]` moves them down one rank. `/promote` on a member with no staff rank gives them the lowest existing staff rank, and `/demote` from the lowest rank removes their staff rank entirely.
+
+- The ladder is configured in `config.js` as `staffLadder` (default bottom → top: `Trial Moderator`, `Moderator`, `Senior Moderator`, `Admin`, `Senior Admin`, `Owner`). Only roles that actually exist in the server are used — missing ranks are skipped, and the bot never creates roles automatically.
+- Access: the server owner, members with **Manage Roles**, or members holding a role in `promotionManagerRoles` (default `Owner`, `Admin`).
+- The bot enforces role hierarchy: nobody can promote/demote themselves, the server owner, a bot, someone whose highest role is at or above their own, or anyone to a role at or above their own highest role. The bot’s own role must sit above the rank being assigned.
+- Each change is logged to the mod-log channel and the target is DM’d when possible.
+- For the default friends-server roles (`Moderator` → `Admin` → `Owner`), the ladder automatically becomes those three ranks.
+
 ### Temporary role drops
 
 `/drop role:"Drop King" duration:1h [winners:1] [color:#ffcc00] [hoist:false]` creates a fresh temporary role (no permissions, not mentionable) and posts a public drop embed with a **🎁 Claim** button in the current channel.
 
+- The drop role is positioned **directly above the Owner role** in the role hierarchy (and above the server owner’s highest role), while staying below the bot’s highest role so the bot can assign and delete it. The bot’s role must sit above **Owner**; otherwise `/drop` explains what to move.
 - The first `winners` unique members to click **Claim** get the role; the button disables once all spots are taken.
 - The role is automatically **deleted** when the timer ends — Discord removes it from everyone who had it. The bot also updates the drop message and posts an ended notice.
 - Durations: `10s`–`30d` (e.g. `10m`, `1h`, `2d`). Winners: 1–25 (default 1). Color accepts `#ffcc00`, `ffcc00`, or short `#fc0`; omit `color` and the role gets a random vibrant color (the embed matches it). Duplicate active role names and existing server roles with the same name are rejected.

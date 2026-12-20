@@ -157,6 +157,24 @@ const commands = [
       option.setName('role').setDescription('The role to remove').setRequired(true),
     ),
   new SlashCommandBuilder()
+    .setName('promote')
+    .setDescription('Promote a staff member to the next staff rank')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('The staff member to promote').setRequired(true),
+    )
+    .addStringOption((option) =>
+      option.setName('reason').setDescription('Why they are being promoted').setMaxLength(300),
+    ),
+  new SlashCommandBuilder()
+    .setName('demote')
+    .setDescription('Demote a staff member to the previous staff rank')
+    .addUserOption((option) =>
+      option.setName('user').setDescription('The staff member to demote').setRequired(true),
+    )
+    .addStringOption((option) =>
+      option.setName('reason').setDescription('Why they are being demoted').setMaxLength(300),
+    ),
+  new SlashCommandBuilder()
     .setName('moderate')
     .setDescription('Moderation commands')
     .addSubcommand((sub) =>
@@ -592,6 +610,201 @@ async function handleRoleCommand(interaction, action) {
   const verb = action === 'add' ? 'Added' : 'Removed';
   const preposition = action === 'add' ? 'to' : 'from';
   return respond(interaction, `✅ ${verb} **${role.name}** ${preposition} **${user.tag}**.`);
+}
+
+// ---------------------------------------------------------------------------
+// Staff ranks: /promote and /demote
+// Moves a member through the roles in config.staffLadder that exist in the
+// server, in the configured bottom-to-top order. Never creates roles.
+// ---------------------------------------------------------------------------
+
+function staffLadderFor(guild) {
+  const seen = new Set();
+  const ranks = [];
+  for (const name of config.staffLadder || []) {
+    const wanted = String(name || '')
+      .trim()
+      .toLowerCase();
+    if (!wanted || seen.has(wanted)) continue;
+    seen.add(wanted);
+    const role = guild.roles.cache.find(
+      (entry) =>
+        !entry.managed && entry.id !== guild.id && entry.name.toLowerCase() === wanted,
+    );
+    if (role) ranks.push({ name: role.name, roleId: role.id, role });
+  }
+  return ranks;
+}
+
+function canManageStaffRanks(member, guild) {
+  if (!member) return false;
+  if (guild.ownerId === member.id) return true;
+  if (member.permissions?.has(PermissionFlagsBits.ManageRoles)) return true;
+  const managers = new Set(
+    (config.promotionManagerRoles || []).map((name) =>
+      String(name || '').trim().toLowerCase(),
+    ),
+  );
+  return member.roles.cache.some(
+    (role) => role.id !== guild.id && managers.has(role.name.toLowerCase()),
+  );
+}
+
+function currentStaffRankIndex(member, ladder) {
+  for (let index = ladder.length - 1; index >= 0; index--) {
+    if (member.roles.cache.has(ladder[index].roleId)) return index;
+  }
+  return -1;
+}
+
+async function handleStaffRankCommand(interaction, action) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Staff ranks only work inside a server.');
+
+  if (!canManageStaffRanks(interaction.member, guild)) {
+    return respond(
+      interaction,
+      'Only **Owner**, **Admin**, or members with **Manage Roles** can manage staff ranks.',
+    );
+  }
+
+  const user = interaction.options.getUser('user', true);
+  const reason = cleanReason(interaction.options.getString('reason'));
+  const verb = action === 'promote' ? 'promote' : 'demote';
+  const pastVerb = action === 'promote' ? 'Promoted' : 'Demoted';
+  const color = action === 'promote' ? 0x57f287 : 0xed4245;
+
+  if (user.id === interaction.user.id) {
+    return respond(interaction, `You can’t ${verb} yourself.`);
+  }
+  if (user.bot) return respond(interaction, 'Bots don’t have staff ranks.');
+  if (user.id === guild.ownerId) {
+    return respond(
+      interaction,
+      `The server owner can’t be ${action === 'promote' ? 'promoted' : 'demoted'}.`,
+    );
+  }
+
+  let member = interaction.options.getMember('user');
+  if (!member) member = await guild.members.fetch(user.id).catch(() => null);
+  if (!member) return respond(interaction, 'That user is not in this server.');
+  member = await guild.members.fetch({ user: user.id, force: true }).catch(() => member);
+
+  const ladder = staffLadderFor(guild);
+  if (!ladder.length) {
+    return respond(
+      interaction,
+      'No staff roles found. Create roles such as **Moderator**, **Admin**, **Owner**, or update `staffLadder` in `config.js`.',
+    );
+  }
+
+  const fromIndex = currentStaffRankIndex(member, ladder);
+  let toIndex;
+  if (action === 'promote') {
+    if (fromIndex === ladder.length - 1) {
+      return respond(
+        interaction,
+        `**${user.tag}** is already at the top staff rank (**${ladder[fromIndex].name}**).`,
+      );
+    }
+    toIndex = fromIndex + 1;
+  } else {
+    if (fromIndex === -1) {
+      return respond(interaction, `**${user.tag}** has no staff rank to demote.`);
+    }
+    toIndex = fromIndex - 1;
+  }
+
+  const newRank = toIndex >= 0 ? ladder[toIndex] : null;
+  const newRole = newRank?.role || null;
+  const botMember = guild.members.me;
+  if (!botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    return respond(interaction, 'I need the **Manage Roles** permission to change staff ranks.');
+  }
+  if (member.roles.highest.position >= botMember.roles.highest.position) {
+    return respond(
+      interaction,
+      `I can’t manage **${user.tag}** — their highest role is above or equal to mine.`,
+    );
+  }
+
+  const invoker = interaction.member;
+  const isServerOwner = guild.ownerId === interaction.user.id;
+  if (!isServerOwner && member.roles.highest.position >= invoker.roles.highest.position) {
+    return respond(
+      interaction,
+      `You can’t change ranks for **${user.tag}** — their highest role is above or equal to yours.`,
+    );
+  }
+  if (newRole && newRole.position >= botMember.roles.highest.position) {
+    return respond(
+      interaction,
+      `I can’t assign **${newRole.name}** — it’s above or equal to my highest role.`,
+    );
+  }
+  if (newRole && !isServerOwner && newRole.position >= invoker.roles.highest.position) {
+    return respond(
+      interaction,
+      `You can’t assign **${newRole.name}** — it’s at or above your highest role.`,
+    );
+  }
+
+  const alreadyHadNewRole = newRole ? member.roles.cache.has(newRole.id) : false;
+  const oldRoles = ladder
+    .filter((_, index) => index !== toIndex)
+    .map((rank) => rank.role)
+    .filter((role) => role.id !== newRole?.id && member.roles.cache.has(role.id));
+
+  const auditReason = `${pastVerb} by ${interaction.user.tag}: ${reason}`.slice(0, 512);
+  try {
+    if (newRole) await member.roles.add(newRole, auditReason);
+    if (oldRoles.length) await member.roles.remove(oldRoles, auditReason);
+  } catch (error) {
+    console.error(`Failed to ${verb} ${user.tag}:`, error);
+    if (newRole && !alreadyHadNewRole) {
+      await member.roles.remove(newRole, 'Rollback failed staff rank change').catch(() => {});
+    }
+    if (oldRoles.length) {
+      await member.roles.add(oldRoles, 'Rollback failed staff rank change').catch(() => {});
+    }
+    return respond(
+      interaction,
+      `I couldn’t ${verb} **${user.tag}**. Check my **Manage Roles** permission and role position.`,
+    );
+  }
+
+  const fromLabel = fromIndex >= 0 ? ladder[fromIndex].name : 'No staff rank';
+  const toLabel = newRank ? newRank.name : 'No staff rank';
+
+  await notifyUser(
+    user.id,
+    `${action === 'promote' ? '📈' : '📉'} You were **${pastVerb.toLowerCase()}** in **${guild.name}**.\n**Rank:** ${fromLabel} → ${toLabel}\n**Reason:** ${reason}`,
+  );
+  await logModeration(guild, {
+    action: action === 'promote' ? 'Staff promoted' : 'Staff demoted',
+    actor: interaction.user,
+    targetText: `<@${user.id}> (${user.tag})`,
+    reason,
+    fields: [{ name: 'Rank', value: `**${fromLabel}** → **${toLabel}**`, inline: true }],
+    color,
+  });
+
+  return interaction.reply({
+    embeds: [
+      {
+        color,
+        title: action === 'promote' ? '📈 Staff Promotion' : '📉 Staff Demotion',
+        description: `<@${user.id}> — **${fromLabel}** → **${toLabel}**`,
+        fields: [
+          { name: 'Reason', value: reason },
+          { name: 'By', value: `<@${interaction.user.id}>`, inline: true },
+        ],
+        timestamp: new Date().toISOString(),
+      },
+    ],
+    allowedMentions: { parse: [] },
+    ephemeral: true,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3633,6 +3846,26 @@ async function handleDropCommand(interaction) {
       );
     }
 
+    // Place the drop role directly above the Owner role (and above the server
+    // owner's highest role), while keeping it below the bot's highest role so
+    // the bot can assign and delete it.
+    const ownerMember = await guild.fetchOwner().catch(() => null);
+    const ownerRole =
+      (guildSetup(guild.id).ownerRoleId
+        ? guild.roles.cache.get(guildSetup(guild.id).ownerRoleId)
+        : null) || findRoleByName(guild, 'Owner');
+    const ownerPosition = Math.max(
+      ownerRole?.position ?? 0,
+      ownerMember?.roles?.highest?.position ?? 0,
+    );
+    const desiredPosition = ownerPosition + 1;
+    const botPosition = me.roles.highest.position;
+    if (botPosition <= desiredPosition) {
+      return reply(
+        'I can’t place the drop role above **Owner** because my highest role needs to sit above Owner. Move my bot role above **Owner** and try again.',
+      );
+    }
+
     const dropId = dropState.counter + 1;
     let role;
     try {
@@ -3650,26 +3883,26 @@ async function handleDropCommand(interaction) {
       );
     }
 
-    const botHighest = me.roles.highest;
-    if (role.position >= botHighest.position) {
-      try {
+    try {
+      if (role.position !== desiredPosition) {
         await role.setPosition(
-          Math.max(1, botHighest.position - 1),
-          `Move drop #${dropId} below the bot role`,
-        );
-      } catch (error) {
-        console.warn(`Could not position drop role ${role.id}:`, error.message);
-      }
-      const refreshed = await guild.roles.fetch(role.id).catch(() => null);
-      if (refreshed) role = refreshed;
-      if (role.position >= botHighest.position) {
-        await role
-          .delete('Drop role could not be positioned below the bot role')
-          .catch(() => {});
-        return reply(
-          'I couldn’t place the temporary role below my highest role. Move my bot role higher and try again.',
+          desiredPosition,
+          `Place drop #${dropId} above Owner`,
         );
       }
+    } catch (error) {
+      console.warn(`Could not position drop role ${role.id} above Owner:`, error.message);
+    }
+    const refreshed = await guild.roles.fetch(role.id).catch(() => null);
+    if (refreshed) role = refreshed;
+    const botPositionAfter = guild.members.me?.roles.highest.position ?? botPosition;
+    if (role.position <= ownerPosition || role.position >= botPositionAfter) {
+      await role
+        .delete('Drop role could not be placed above Owner below the bot role')
+        .catch(() => {});
+      return reply(
+        'I couldn’t place the temporary role above **Owner** and below my highest role. Move my bot role above **Owner** and try again.',
+      );
     }
 
     const now = Date.now();
@@ -4129,6 +4362,8 @@ function registerClientHandlers(candidate) {
                     value: [
                       '`/addrole user role` — give a role *(Manage Roles)*',
                       '`/removerole user role` — remove a role *(Manage Roles)*',
+                      '`/promote user [reason]` — move a staff member up one rank *(Owner/Admin)*',
+                      '`/demote user [reason]` — move a staff member down one rank *(Owner/Admin)*',
                     ].join('\n'),
                   },
                   {
@@ -4226,6 +4461,14 @@ function registerClientHandlers(candidate) {
 
         case 'removerole':
           await handleRoleCommand(interaction, 'remove');
+          break;
+
+        case 'promote':
+          await handleStaffRankCommand(interaction, 'promote');
+          break;
+
+        case 'demote':
+          await handleStaffRankCommand(interaction, 'demote');
           break;
 
         case 'ticketpanel':
