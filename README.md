@@ -31,12 +31,27 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/b-day set\|remove\|list\|channel` | Save/list birthdays and set the announcement channel |
 | `/makequote text [user]` | Turn a line into a quote-bot style PNG card and save it |
 | `/quote [id] [user]` | Show a saved quote (random, by number, or by author) |
+| `/drop role duration [winners] [color] [hoist]` | Start a temporary role drop with a **Claim** button; the role is auto-deleted when time is up *(requires Manage Roles)* |
+| `/drops list` | Show active drops and time left *(requires Manage Roles)* |
+| `/drops cancel id` | End a drop early and delete its role *(requires Manage Roles)* |
+| `/drops extend id duration` | Add more time to an active drop *(requires Manage Roles)* |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
 | `/version` | Bot version, uptime, discord.js/Node versions |
 
 ### Quotes
 
 `/makequote` renders a 1200×630 PNG quote card (dark gradient, person photo on the left with the quoted member’s profile picture in a circle over the face, right-aligned quote, `- name`, `@username`, watermark) using `@napi-rs/canvas` and bundled Poppins fonts, saves the quote to `data/quotes.json`, and posts it. `/quote` shows a random saved quote, `/quote id:3` a specific one, or `/quote user:@name` a random quote by that member. If the image renderer cannot load, it falls back to an embed.
+
+### Temporary role drops
+
+`/drop role:"Drop King" duration:1h [winners:1] [color:#ffcc00] [hoist:false]` creates a fresh temporary role (no permissions, not mentionable) and posts a public drop embed with a **🎁 Claim** button in the current channel.
+
+- The first `winners` unique members to click **Claim** get the role; the button disables once all spots are taken.
+- The role is automatically **deleted** when the timer ends — Discord removes it from everyone who had it. The bot also updates the drop message and posts an ended notice.
+- Durations: `10s`–`30d` (e.g. `10m`, `1h`, `2d`). Winners: 1–25 (default 1). Color accepts `#ffcc00`, `ffcc00`, or short `#fc0`. Duplicate active role names and existing server roles with the same name are rejected.
+- `/drops list` shows active drops; `/drops cancel id` ends one now and deletes its role; `/drops extend id duration` adds time (capped at 30 days from now).
+- Active drops are saved in `data/drops.json` and checked every 15 seconds, so timers survive restarts. If a role is manually deleted early, the drop is cleaned up automatically.
+- Requires **Manage Roles** for the bot (its highest role must sit above the drop role) and for the staff member using `/drop` or `/drops`.
 
 ### Moderation
 

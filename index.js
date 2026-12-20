@@ -382,6 +382,70 @@ const commands = [
       option.setName('user').setDescription('Random quote said by this member'),
     ),
   new SlashCommandBuilder()
+    .setName('drop')
+    .setDescription('Start a temporary role drop — first clickers claim it, then the role is deleted')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
+    .addStringOption((option) =>
+      option
+        .setName('role')
+        .setDescription('Name for the temporary role')
+        .setRequired(true)
+        .setMaxLength(80),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('duration')
+        .setDescription('How long the role lasts (10s–30d, e.g. 10m, 1h, 2d)')
+        .setRequired(true)
+        .setMaxLength(20),
+    )
+    .addIntegerOption((option) =>
+      option
+        .setName('winners')
+        .setDescription('How many people can claim it (1–25, default 1)')
+        .setMinValue(1)
+        .setMaxValue(25),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('color')
+        .setDescription('Role color as hex, e.g. #ffcc00 (optional)')
+        .setMaxLength(10),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName('hoist')
+        .setDescription('Show the role separately in the member list (default false)'),
+    ),
+  new SlashCommandBuilder()
+    .setName('drops')
+    .setDescription('Manage active temporary role drops')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
+    .addSubcommand((sub) => sub.setName('list').setDescription('Show active drops and time left'))
+    .addSubcommand((sub) =>
+      sub
+        .setName('cancel')
+        .setDescription('End a drop now and delete its role')
+        .addIntegerOption((option) =>
+          option.setName('id').setDescription('Drop number').setRequired(true).setMinValue(1),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('extend')
+        .setDescription('Add more time to an active drop')
+        .addIntegerOption((option) =>
+          option.setName('id').setDescription('Drop number').setRequired(true).setMinValue(1),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('duration')
+            .setDescription('Time to add, e.g. 30m, 2h, 1d')
+            .setRequired(true)
+            .setMaxLength(20),
+        ),
+    ),
+  new SlashCommandBuilder()
     .setName('ticketpanel')
     .setDescription('Post the ticket panel (Create Ticket button)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
@@ -3086,6 +3150,795 @@ async function handleQuoteCommand(interaction) {
 }
 
 // ---------------------------------------------------------------------------
+// Temporary role drops: /drop and /drops
+// Creates a role, posts a Claim button, gives the role to the first winners,
+// and deletes the role when the selected time runs out.
+// ---------------------------------------------------------------------------
+
+const DROP_STATE_FILE = path.join(config.dataDir, 'drops.json');
+const dropState = { counter: 0, drops: [] };
+const DROP_MIN_DURATION_MS = 10_000;
+const DROP_MAX_DURATION_MS = 30 * 86_400_000;
+const DROP_MAX_WINNERS = 25;
+const DROP_ROLE_MAX_LENGTH = 80;
+const DROP_CHECK_INTERVAL_MS = 15_000;
+let dropTimer = null;
+const dropLocks = new Map();
+
+function loadDrops() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(DROP_STATE_FILE, 'utf8'));
+    dropState.counter =
+      Number.isInteger(raw.counter) && raw.counter >= 0 ? raw.counter : 0;
+    const saved = Array.isArray(raw.drops) ? raw.drops : [];
+    dropState.drops = [];
+    for (const drop of saved) {
+      if (
+        !drop ||
+        !Number.isInteger(drop.id) ||
+        drop.id < 1 ||
+        typeof drop.guildId !== 'string' ||
+        !drop.guildId ||
+        typeof drop.roleId !== 'string' ||
+        !drop.roleId ||
+        !Number.isFinite(drop.expiresAt)
+      ) {
+        continue;
+      }
+      drop.roleName = String(drop.roleName || 'Drop role').slice(0, 100);
+      drop.channelId = typeof drop.channelId === 'string' ? drop.channelId : null;
+      drop.messageId = typeof drop.messageId === 'string' ? drop.messageId : null;
+      drop.winners = Math.min(
+        DROP_MAX_WINNERS,
+        Math.max(1, Number.parseInt(drop.winners, 10) || 1),
+      );
+      drop.winnerIds = Array.isArray(drop.winnerIds)
+        ? [
+            ...new Set(
+              drop.winnerIds.filter((id) => typeof id === 'string' && id.length > 0),
+            ),
+          ]
+        : [];
+      drop.color = Number.isInteger(drop.color) ? drop.color : null;
+      drop.hoist = Boolean(drop.hoist);
+      drop.hostId = typeof drop.hostId === 'string' ? drop.hostId : null;
+      drop.createdAt = Number.isFinite(drop.createdAt) ? drop.createdAt : Date.now();
+      drop.durationMs = Number.isFinite(drop.durationMs)
+        ? drop.durationMs
+        : Math.max(0, drop.expiresAt - drop.createdAt);
+      dropState.drops.push(drop);
+      dropState.counter = Math.max(dropState.counter, drop.id);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the drop state:', error.message);
+    }
+  }
+}
+
+function saveDropState() {
+  try {
+    fs.mkdirSync(path.dirname(DROP_STATE_FILE), { recursive: true });
+    fs.writeFileSync(DROP_STATE_FILE, JSON.stringify(dropState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the drop state:', error.message);
+  }
+}
+
+function withDropLock(key, task) {
+  const lockKey = String(key);
+  const previous = dropLocks.get(lockKey) || Promise.resolve();
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => gate);
+  dropLocks.set(lockKey, tail);
+
+  return previous.then(async () => {
+    try {
+      return await task();
+    } finally {
+      release();
+      if (dropLocks.get(lockKey) === tail) dropLocks.delete(lockKey);
+    }
+  });
+}
+
+function findDropById(id) {
+  return dropState.drops.find((drop) => drop.id === id) || null;
+}
+
+function normaliseDropRoleName(value) {
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseDropColor(value) {
+  if (value === null || value === undefined || String(value).trim() === '') {
+    return { ok: true, color: null };
+  }
+  const text = String(value).trim();
+  const long = /^#?([0-9a-f]{6})$/i.exec(text);
+  if (long) return { ok: true, color: Number.parseInt(long[1], 16) };
+  const short = /^#?([0-9a-f]{3})$/i.exec(text);
+  if (short) {
+    const expanded = short[1]
+      .split('')
+      .map((char) => `${char}${char}`)
+      .join('');
+    return { ok: true, color: Number.parseInt(expanded, 16) };
+  }
+  return { ok: false, color: null };
+}
+
+function dropDurationLabel(drop) {
+  return formatDuration(Math.max(0, drop.expiresAt - drop.createdAt));
+}
+
+function dropWinnersText(drop) {
+  if (!drop.winnerIds.length) return 'No one yet — be first!';
+  return drop.winnerIds.map((id) => `<@${id}>`).join('\n');
+}
+
+function buildDropEmbed(drop) {
+  const full = drop.winnerIds.length >= drop.winners;
+  const remaining = Math.max(0, drop.winners - drop.winnerIds.length);
+  const expiresTs = Math.floor(drop.expiresAt / 1000);
+  return {
+    color: drop.color ?? COLOR,
+    title: `🎁 Drop #${drop.id} — ${drop.roleName}`,
+    description:
+      `First **${drop.winners}** to click **Claim** get <@&${drop.roleId}>!\n` +
+      `The role is deleted <t:${expiresTs}:R> (<t:${expiresTs}:f>).` +
+      (full ? '\n**All spots are claimed!** The role stays until the timer ends.' : ''),
+    fields: [
+      {
+        name: `Winners (${drop.winnerIds.length}/${drop.winners})`,
+        value: dropWinnersText(drop),
+        inline: false,
+      },
+      { name: 'Ends', value: `<t:${expiresTs}:R>`, inline: true },
+      {
+        name: 'Host',
+        value: drop.hostId ? `<@${drop.hostId}>` : 'Unknown',
+        inline: true,
+      },
+    ],
+    footer: {
+      text: `Drop #${drop.id} • ${
+        full ? 'All spots claimed' : `${remaining} spot${remaining === 1 ? '' : 's'} left`
+      } • Role auto-deletes`,
+    },
+    timestamp: new Date(drop.createdAt).toISOString(),
+  };
+}
+
+function dropComponents(drop) {
+  const full = drop.winnerIds.length >= drop.winners;
+  return [
+    {
+      type: ComponentType.ActionRow,
+      components: [
+        {
+          type: ComponentType.Button,
+          style: ButtonStyle.Success,
+          custom_id: `drop_claim:${drop.id}`,
+          label: full ? 'All claimed' : 'Claim',
+          emoji: { name: '🎁' },
+          disabled: full,
+        },
+      ],
+    },
+  ];
+}
+
+function buildEndedDropEmbed(drop, { reason, actorId, roleDeleted, roleMissing }) {
+  const cancelled = reason === 'cancelled';
+  let title = `🏁 Drop #${drop.id} ended`;
+  let color = 0x95a5a6;
+  let description;
+
+  if (cancelled) {
+    title = `🚫 Drop #${drop.id} cancelled`;
+    color = 0xed4245;
+    const who = actorId ? `<@${actorId}>` : 'A moderator';
+    if (roleMissing) {
+      description = `${who} cancelled this drop — **${drop.roleName}** was already deleted.`;
+    } else if (roleDeleted) {
+      description = `${who} cancelled this drop — **${drop.roleName}** was deleted.`;
+    } else {
+      description = `${who} cancelled this drop, but I couldn’t delete **${drop.roleName}**. Check my **Manage Roles** permission and role position.`;
+    }
+  } else if (roleMissing || reason === 'role-missing') {
+    description = `**${drop.roleName}** was deleted before the timer ended.`;
+  } else if (!roleDeleted) {
+    description = `**${drop.roleName}** couldn’t be deleted — check my **Manage Roles** permission and role position.`;
+  } else {
+    description = `**${drop.roleName}** was deleted after ${dropDurationLabel(drop)}.`;
+  }
+
+  return {
+    color,
+    title,
+    description,
+    fields: [
+      {
+        name: `Winners (${drop.winnerIds.length}/${drop.winners})`,
+        value: dropWinnersText(drop),
+      },
+    ],
+    footer: { text: `Drop #${drop.id} • Ended` },
+    timestamp: new Date().toISOString(),
+  };
+}
+
+function findDropGuild(guildId) {
+  return client?.guilds?.cache.get(guildId) || null;
+}
+
+async function fetchDropRole(guild, roleId) {
+  let role = guild.roles.cache.get(roleId) || null;
+  if (!role) role = await guild.roles.fetch(roleId).catch(() => null);
+  return role;
+}
+
+async function resolveDropChannel(guild, drop) {
+  if (!guild || !drop.channelId) return null;
+  let channel = guild.channels.cache.get(drop.channelId) || null;
+  if (!channel) channel = await guild.channels.fetch(drop.channelId).catch(() => null);
+  return channel && channel.isTextBased() ? channel : null;
+}
+
+async function updateDropMessage(guild, drop, { embed, components }) {
+  const channel = await resolveDropChannel(guild, drop);
+  if (!channel || !drop.messageId) return;
+  const message = await channel.messages.fetch(drop.messageId).catch(() => null);
+  if (!message) return;
+  await message
+    .edit({
+      embeds: [embed],
+      components,
+      allowedMentions: { parse: [] },
+    })
+    .catch((error) => console.warn(`Could not update drop #${drop.id}:`, error.message));
+}
+
+async function endDropUnlocked(drop, { reason = 'expired', actorId = null } = {}) {
+  const current = findDropById(drop.id) || drop;
+  const guild = findDropGuild(current.guildId);
+  let roleDeleted = false;
+  let roleMissing = reason === 'role-missing';
+
+  if (guild && reason !== 'role-missing') {
+    const role = await fetchDropRole(guild, current.roleId);
+    if (!role) {
+      roleMissing = true;
+    } else {
+      try {
+        await role.delete(
+          `Drop #${current.id} ${reason === 'cancelled' ? 'cancelled' : 'ended'}`,
+        );
+        roleDeleted = true;
+      } catch (error) {
+        console.warn(`Could not delete drop role ${current.roleId}:`, error.message);
+      }
+    }
+  }
+
+  dropState.drops = dropState.drops.filter((entry) => entry.id !== current.id);
+  saveDropState();
+
+  const endedEmbed = buildEndedDropEmbed(current, {
+    reason,
+    actorId,
+    roleDeleted,
+    roleMissing,
+  });
+
+  if (guild) {
+    await updateDropMessage(guild, current, { embed: endedEmbed, components: [] });
+    if (reason !== 'role-missing') {
+      const channel = await resolveDropChannel(guild, current);
+      if (channel) {
+        await channel
+          .send({
+            embeds: [endedEmbed],
+            allowedMentions: { parse: [] },
+          })
+          .catch((error) =>
+            console.warn(`Could not announce the end of drop #${current.id}:`, error.message),
+          );
+      }
+    }
+  }
+
+  return { ok: true, roleDeleted, roleMissing };
+}
+
+let dropCheckInProgress = false;
+
+async function checkDrops(readyClient) {
+  if (dropCheckInProgress) return;
+  dropCheckInProgress = true;
+  try {
+    for (const snapshot of [...dropState.drops]) {
+      await withDropLock(snapshot.id, async () => {
+        const drop = findDropById(snapshot.id);
+        if (!drop) return;
+
+        const guild =
+          readyClient.guilds.cache.get(drop.guildId) ||
+          (await readyClient.guilds.fetch(drop.guildId).catch(() => null));
+        if (!guild) return;
+
+        const role = await fetchDropRole(guild, drop.roleId);
+        if (!role) {
+          await endDropUnlocked(drop, { reason: 'role-missing' });
+          return;
+        }
+        if (Date.now() >= drop.expiresAt) {
+          await endDropUnlocked(drop, { reason: 'expired' });
+        }
+      });
+    }
+  } finally {
+    dropCheckInProgress = false;
+  }
+}
+
+function startDropScheduler(readyClient) {
+  if (dropTimer) clearInterval(dropTimer);
+  const run = () =>
+    checkDrops(readyClient).catch((error) =>
+      console.warn('Drop check failed:', error.message),
+    );
+  run();
+  dropTimer = setInterval(run, DROP_CHECK_INTERVAL_MS);
+  if (typeof dropTimer.unref === 'function') dropTimer.unref();
+}
+
+async function handleDropCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Drops only work inside a server.');
+
+  const denied = checkActorPermission(
+    guild,
+    interaction.member,
+    PermissionFlagsBits.ManageRoles,
+    'Manage Roles',
+  );
+  if (denied) return respond(interaction, denied);
+
+  const channel = interaction.channel;
+  if (!channel || !channel.isTextBased()) {
+    return respond(interaction, 'Run this in a text channel where the drop should be posted.');
+  }
+
+  const me = guild.members.me;
+  if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    return respond(
+      interaction,
+      'I need the **Manage Roles** permission to create and delete temporary roles.',
+    );
+  }
+  const channelPerms = channel.permissionsFor?.(me);
+  if (
+    channelPerms &&
+    !channelPerms.has([
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+      PermissionFlagsBits.EmbedLinks,
+    ])
+  ) {
+    return respond(
+      interaction,
+      `I need **View Channel**, **Send Messages**, and **Embed Links** in <#${channel.id}> to post the drop.`,
+    );
+  }
+
+  const roleName = normaliseDropRoleName(interaction.options.getString('role', true));
+  if (!roleName) return respond(interaction, 'Give the temporary role a name.');
+  if (roleName.length > DROP_ROLE_MAX_LENGTH) {
+    return respond(
+      interaction,
+      `Role names can be at most **${DROP_ROLE_MAX_LENGTH}** characters.`,
+    );
+  }
+  if (/^@?everyone$/i.test(roleName)) {
+    return respond(interaction, '`@everyone` can’t be used as a drop role name.');
+  }
+
+  const durationMs = parseDurationMs(interaction.options.getString('duration', true));
+  if (
+    !durationMs ||
+    durationMs < DROP_MIN_DURATION_MS ||
+    durationMs > DROP_MAX_DURATION_MS
+  ) {
+    return respond(
+      interaction,
+      'Choose a duration between **10s** and **30d** — e.g. `10m`, `1h`, `2d`.',
+    );
+  }
+
+  const winners = interaction.options.getInteger('winners') ?? 1;
+  if (!Number.isInteger(winners) || winners < 1 || winners > DROP_MAX_WINNERS) {
+    return respond(
+      interaction,
+      `Winners must be between **1** and **${DROP_MAX_WINNERS}**.`,
+    );
+  }
+
+  const colorResult = parseDropColor(interaction.options.getString('color'));
+  if (!colorResult.ok) {
+    return respond(interaction, 'Use a hex color like `#ffcc00` (or leave it empty).');
+  }
+  const hoist = interaction.options.getBoolean('hoist') ?? false;
+
+  await interaction.deferReply({ ephemeral: true });
+
+  return withDropLock('create', async () => {
+    const reply = (description) =>
+      interaction
+        .editReply({ embeds: [textEmbed(description)], allowedMentions: { parse: [] } })
+        .catch(() => {});
+
+    const lowerName = roleName.toLowerCase();
+    const activeDuplicate = dropState.drops.find(
+      (drop) =>
+        drop.guildId === guild.id && String(drop.roleName).toLowerCase() === lowerName,
+    );
+    if (activeDuplicate) {
+      return reply(
+        `Drop **#${activeDuplicate.id}** already uses the role name **${activeDuplicate.roleName}**. Finish or cancel it first with \`/drops\`.`,
+      );
+    }
+    const existingRole = guild.roles.cache.find(
+      (role) => role.name.toLowerCase() === lowerName,
+    );
+    if (existingRole) {
+      return reply(
+        `A role named **${existingRole.name}** already exists. Pick another name for the temporary drop.`,
+      );
+    }
+
+    const dropId = dropState.counter + 1;
+    let role;
+    try {
+      role = await guild.roles.create({
+        name: roleName,
+        ...(colorResult.color !== null ? { color: colorResult.color } : {}),
+        hoist,
+        mentionable: false,
+        reason: `Temporary drop #${dropId} by ${interaction.user.tag}`,
+      });
+    } catch (error) {
+      console.error('Failed to create drop role:', error);
+      return reply(
+        'I couldn’t create the temporary role. Check my **Manage Roles** permission and role position.',
+      );
+    }
+
+    const botHighest = me.roles.highest;
+    if (role.position >= botHighest.position) {
+      try {
+        await role.setPosition(
+          Math.max(1, botHighest.position - 1),
+          `Move drop #${dropId} below the bot role`,
+        );
+      } catch (error) {
+        console.warn(`Could not position drop role ${role.id}:`, error.message);
+      }
+      const refreshed = await guild.roles.fetch(role.id).catch(() => null);
+      if (refreshed) role = refreshed;
+      if (role.position >= botHighest.position) {
+        await role
+          .delete('Drop role could not be positioned below the bot role')
+          .catch(() => {});
+        return reply(
+          'I couldn’t place the temporary role below my highest role. Move my bot role higher and try again.',
+        );
+      }
+    }
+
+    const now = Date.now();
+    const drop = {
+      id: dropId,
+      guildId: guild.id,
+      channelId: channel.id,
+      messageId: null,
+      roleId: role.id,
+      roleName,
+      color: colorResult.color,
+      hoist,
+      winners,
+      winnerIds: [],
+      hostId: interaction.user.id,
+      createdAt: now,
+      durationMs,
+      expiresAt: now + durationMs,
+    };
+
+    let notice;
+    try {
+      notice = await channel.send({
+        embeds: [buildDropEmbed(drop)],
+        components: dropComponents(drop),
+        allowedMentions: { parse: [] },
+      });
+    } catch (error) {
+      console.error('Failed to post drop message:', error);
+      await role.delete(`Drop #${dropId} could not be posted`).catch(() => {});
+      return reply(
+        'I created the role but couldn’t post the drop message. Check my **Send Messages** and **Embed Links** permissions.',
+      );
+    }
+
+    drop.messageId = notice.id;
+    dropState.counter = dropId;
+    dropState.drops.push(drop);
+    saveDropState();
+
+    const expiresTs = Math.floor(drop.expiresAt / 1000);
+    return reply(
+      `🎁 Drop **#${drop.id}** started in <#${channel.id}>!\n**Role:** **${role.name}**\n**Duration:** ${formatDuration(durationMs)} • **Winners:** ${winners}\nEnds <t:${expiresTs}:R>. Manage it with \`/drops list|cancel|extend\`.`,
+    );
+  });
+}
+
+async function handleDropClaimButton(interaction) {
+  const rawId = interaction.customId.slice('drop_claim:'.length);
+  const dropId = Number.parseInt(rawId, 10);
+
+  await interaction.deferReply({ ephemeral: true });
+  if (!Number.isInteger(dropId) || dropId < 1) {
+    return interaction
+      .editReply({ embeds: [textEmbed('This drop button is no longer active.')] })
+      .catch(() => {});
+  }
+
+  return withDropLock(dropId, async () => {
+    const reply = (description) =>
+      interaction
+        .editReply({ embeds: [textEmbed(description)], allowedMentions: { parse: [] } })
+        .catch(() => {});
+
+    const drop = findDropById(dropId);
+    const guild = interaction.guild;
+    if (!drop || !guild || drop.guildId !== guild.id) {
+      return reply('This drop has ended.');
+    }
+    if (Date.now() >= drop.expiresAt) {
+      await endDropUnlocked(drop, { reason: 'expired' }).catch((error) =>
+        console.warn('Could not end expired drop:', error.message),
+      );
+      return reply('This drop has ended.');
+    }
+    if (drop.winnerIds.includes(interaction.user.id)) {
+      return reply(
+        `You already claimed **${drop.roleName}** — it disappears <t:${Math.floor(drop.expiresAt / 1000)}:R>.`,
+      );
+    }
+    if (drop.winnerIds.length >= drop.winners) {
+      await updateDropMessage(guild, drop, {
+        embed: buildDropEmbed(drop),
+        components: dropComponents(drop),
+      }).catch(() => {});
+      return reply(`All spots for **${drop.roleName}** are already claimed.`);
+    }
+
+    const member = await guild.members.fetch(interaction.user.id).catch(() => null);
+    if (!member) return reply('I couldn’t find you in this server.');
+
+    const role = await fetchDropRole(guild, drop.roleId);
+    if (!role) {
+      await endDropUnlocked(drop, { reason: 'role-missing' }).catch(() => {});
+      return reply('This drop’s role no longer exists, so the drop has ended.');
+    }
+
+    const me = guild.members.me;
+    if (
+      !me?.permissions.has(PermissionFlagsBits.ManageRoles) ||
+      me.roles.highest.position <= role.position
+    ) {
+      return reply(
+        `I can’t assign **${drop.roleName}** right now — I need **Manage Roles** and my role must sit above the drop role.`,
+      );
+    }
+
+    // Reserve the spot before awaiting Discord so two quick clickers can't
+    // both take the last slot.
+    drop.winnerIds.push(interaction.user.id);
+    saveDropState();
+    try {
+      await member.roles.add(role, `Claimed temporary drop #${drop.id}`);
+    } catch (error) {
+      console.warn(`Could not assign drop role ${role.id} to ${member.id}:`, error.message);
+      drop.winnerIds = drop.winnerIds.filter((id) => id !== interaction.user.id);
+      saveDropState();
+      return reply(
+        `I couldn’t give you **${drop.roleName}**. Check my **Manage Roles** permission and role position.`,
+      );
+    }
+
+    await updateDropMessage(guild, drop, {
+      embed: buildDropEmbed(drop),
+      components: dropComponents(drop),
+    }).catch(() => {});
+
+    const expiresTs = Math.floor(drop.expiresAt / 1000);
+    const full = drop.winnerIds.length >= drop.winners;
+    await interaction.user
+      .send({
+        embeds: [
+          textEmbed(
+            `🎁 You claimed **${drop.roleName}** in **${guild.name}**! The role will be deleted <t:${expiresTs}:R>.`,
+          ),
+        ],
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+
+    return reply(
+      `🎉 You claimed **${drop.roleName}**! It disappears <t:${expiresTs}:R>.${
+        full ? '\nAll spots are now claimed.' : ''
+      }`,
+    );
+  });
+}
+
+async function handleDropsCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Drops only work inside a server.');
+
+  const denied = checkActorPermission(
+    guild,
+    interaction.member,
+    PermissionFlagsBits.ManageRoles,
+    'Manage Roles',
+  );
+  if (denied) return respond(interaction, denied);
+
+  const sub = interaction.options.getSubcommand();
+
+  if (sub === 'list') {
+    const active = dropState.drops
+      .filter((drop) => drop.guildId === guild.id)
+      .sort((a, b) => a.expiresAt - b.expiresAt);
+    if (!active.length) {
+      return interaction.reply({
+        embeds: [
+          textEmbed('No active drops right now. Start one with `/drop role duration`.'),
+        ],
+      });
+    }
+
+    const lines = active.map((drop) => {
+      const full = drop.winnerIds.length >= drop.winners;
+      return (
+        `**#${drop.id}** — **${drop.roleName}**\n` +
+        `${drop.winnerIds.length}/${drop.winners} claimed${full ? ' (full)' : ''} • ` +
+        `ends <t:${Math.floor(drop.expiresAt / 1000)}:R> • <#${drop.channelId}>`
+      );
+    });
+
+    return interaction.reply({
+      embeds: [
+        {
+          color: COLOR,
+          title: '🎁 Active Drops',
+          description: lines.join('\n\n'),
+          footer: { text: 'Manage with /drops cancel id or /drops extend id duration' },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'cancel') {
+    const id = interaction.options.getInteger('id', true);
+    const existing = dropState.drops.find(
+      (drop) => drop.guildId === guild.id && drop.id === id,
+    );
+    if (!existing) {
+      return respond(
+        interaction,
+        `No active drop **#${id}** in this server. Use \`/drops list\`.`,
+      );
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+    return withDropLock(id, async () => {
+      const reply = (description) =>
+        interaction.editReply({ embeds: [textEmbed(description)] }).catch(() => {});
+      const drop = dropState.drops.find(
+        (entry) => entry.guildId === guild.id && entry.id === id,
+      );
+      if (!drop) return reply(`Drop **#${id}** already ended.`);
+
+      const result = await endDropUnlocked(drop, {
+        reason: 'cancelled',
+        actorId: interaction.user.id,
+      });
+      if (result.roleDeleted) {
+        return reply(`🚫 Cancelled drop **#${id}** — **${drop.roleName}** was deleted.`);
+      }
+      if (result.roleMissing) {
+        return reply(
+          `🚫 Cancelled drop **#${id}** — **${drop.roleName}** was already deleted.`,
+        );
+      }
+      return reply(
+        `🚫 Cancelled drop **#${id}**, but I couldn’t delete **${drop.roleName}**. Check my **Manage Roles** permission and role position.`,
+      );
+    });
+  }
+
+  if (sub === 'extend') {
+    const id = interaction.options.getInteger('id', true);
+    const extendMs = parseDurationMs(interaction.options.getString('duration', true));
+    if (
+      !extendMs ||
+      extendMs < DROP_MIN_DURATION_MS ||
+      extendMs > DROP_MAX_DURATION_MS
+    ) {
+      return respond(
+        interaction,
+        'Choose an extension between **10s** and **30d** — e.g. `30m`, `2h`, `1d`.',
+      );
+    }
+
+    const existing = dropState.drops.find(
+      (drop) => drop.guildId === guild.id && drop.id === id,
+    );
+    if (!existing) {
+      return respond(
+        interaction,
+        `No active drop **#${id}** in this server. Use \`/drops list\`.`,
+      );
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+    return withDropLock(id, async () => {
+      const reply = (description) =>
+        interaction
+          .editReply({ embeds: [textEmbed(description)], allowedMentions: { parse: [] } })
+          .catch(() => {});
+      const drop = dropState.drops.find(
+        (entry) => entry.guildId === guild.id && entry.id === id,
+      );
+      if (!drop) return reply(`Drop **#${id}** already ended.`);
+
+      const now = Date.now();
+      if (now >= drop.expiresAt) {
+        await endDropUnlocked(drop, { reason: 'expired' }).catch((error) =>
+          console.warn('Could not end expired drop:', error.message),
+        );
+        return reply(`Drop **#${id}** has already ended.`);
+      }
+      if (drop.expiresAt + extendMs - now > DROP_MAX_DURATION_MS) {
+        return reply('A drop can stay active for at most **30 days** from now.');
+      }
+
+      drop.expiresAt += extendMs;
+      saveDropState();
+      await updateDropMessage(guild, drop, {
+        embed: buildDropEmbed(drop),
+        components: dropComponents(drop),
+      }).catch(() => {});
+
+      return reply(
+        `⏳ Extended drop **#${id}** by **${formatDuration(extendMs)}** — it now ends <t:${Math.floor(drop.expiresAt / 1000)}:R>.`,
+      );
+    });
+  }
+
+  return respond(interaction, 'Unknown drop action.');
+}
+
+// ---------------------------------------------------------------------------
 // Client setup and handlers
 // ---------------------------------------------------------------------------
 
@@ -3148,6 +4001,7 @@ function registerClientHandlers(candidate) {
     }
 
     startBirthdayScheduler(readyClient);
+    startDropScheduler(readyClient);
 
     await pruneTickets(readyClient).catch((error) =>
       console.warn('Could not prune stale tickets:', error.message),
@@ -3177,6 +4031,10 @@ function registerClientHandlers(candidate) {
   candidate.on(Events.InteractionCreate, async (interaction) => {
     try {
       if (interaction.isButton()) {
+        if (interaction.customId.startsWith('drop_claim:')) {
+          await handleDropClaimButton(interaction);
+          return;
+        }
         switch (interaction.customId) {
           case 'ticket_create':
             await handleTicketCreate(interaction);
@@ -3281,6 +4139,15 @@ function registerClientHandlers(candidate) {
                       '`/quote [id] [user]` — show a saved quote image',
                     ].join('\n'),
                   },
+                  {
+                    name: 'Drops',
+                    value: [
+                      '`/drop role duration [winners] [color] [hoist]` — temporary role with a Claim button; auto-deletes when time is up *(Manage Roles)*',
+                      '`/drops list` — active drops and time left',
+                      '`/drops cancel id` — end a drop now and delete its role',
+                      '`/drops extend id duration` — add time to an active drop',
+                    ].join('\n'),
+                  },
                 ],
                 footer: { text: `Starter Bot v${BOT_VERSION}` },
               },
@@ -3363,6 +4230,14 @@ function registerClientHandlers(candidate) {
           await handleQuoteCommand(interaction);
           break;
 
+        case 'drop':
+          await handleDropCommand(interaction);
+          break;
+
+        case 'drops':
+          await handleDropsCommand(interaction);
+          break;
+
         case 'version': {
           const uptime = candidate.uptime ?? 0;
           await interaction.reply({
@@ -3428,6 +4303,7 @@ async function start() {
   loadLevels();
   loadQuotes();
   loadBirthdays();
+  loadDrops();
 
   const plans = [
     { members: true, content: true },
