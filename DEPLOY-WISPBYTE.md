@@ -9,9 +9,10 @@ Use a **separate Wispbyte server** from the RLRP bot (Wispbyte's free plan is on
 - Invite the bot:
 
 ```
-https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=268553232&integration_type=0&scope=bot%20applications.commands
+https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands
 ```
 
+- **Already invited?** Open the invite link above once and approve it: that adds **Manage Expressions**, which the bot needs to upload the bundled emoji packs (goofy DC emojis, Roblox Rivals ranks, `check_no`, `check_yes`). Re-approving the same bot updates its permissions without removing it.
 - In the Developer Portal → Bot → **Privileged Gateway Intents**, enable **Server Members** (welcome) and **Message Content** (auto-replies) if you want those features. The bot still starts without them.
 
 ## 2. Wispbyte server setup
@@ -48,6 +49,8 @@ In **Startup / Server Configuration**, add:
 | `RIVALS_NIGHT_VOICE_ID` | optional — existing voice channel to mention in the LIVE announcement (no voice channel is ever created/deleted) |
 | `RIVALS_PING_ROLE_ID` | optional — extra role to ping on reminders/LIVE announcements |
 | `RIVALS_REMINDER_MINUTES` | optional — reminder minutes before start, default `30` (`0` disables) |
+| `EMOJI_PACKS_ENABLED` | optional — auto-add bundled emoji packs on startup, default `true` |
+| `EMOJI_PACK_GUILD_ID` | optional — server for the bundled emojis, defaults to `GUILD_ID` |
 | `AI_API_KEY` | optional — free AI provider key for `/ai` (Gemini, Groq, or OpenRouter). Secret |
 | `AI_PROVIDER` | optional — `gemini` (default), `groq`, `openrouter`, or `openai` (also auto-detected from key prefix) |
 | `AI_MODEL` | optional — override the model (defaults: `gemini-helium`, `openai/gpt-oss-20b`, `openrouter/free`) |
@@ -74,14 +77,15 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 
 1. Start the server.
 2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered … slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.2.6**.
+3. Run `/version` in the new server — it should show **v1.2.7**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Test drops with `/drop role:"Test Drop" duration:1m winners:1` — click **Claim**, then confirm the role is deleted and the drop message updates when the minute is up. Use `/drops cancel id` to clean up immediately.
 6. Test **Rivals Night**: after the bot starts, the dedicated text channel **`#🎮・rivals-night`** is created automatically (drag it wherever you want in the server). Run `/rivals night time:"in 1m" mode:Test note:"Testing"` → click the **✅ I'm in / ❓ Maybe / ❌ Can't make it** buttons and watch the counts update → wait for the **🔴 RIVALS NIGHT IS LIVE!** announcement with the **Play Rivals on Roblox** button → run `/rivals end` to close it. No voice channel is created or deleted. Use `/rivals list` and `/rivals cancel` to check the other actions.
-7. Test staff ranks with `/promote user:@someone reason:test` / `/demote user:@someone reason:test` (uses existing Moderator/Admin/Owner roles; never creates roles). Make sure the bot’s role sits above the ranks it needs to assign.
-8. Add a free AI key as `AI_API_KEY` (e.g. https://aistudio.google.com/api-keys, https://console.groq.com/keys, or https://openrouter.ai/keys) and restart. Test `/ai prompt:hello`, `/ai prompt:tell me a joke private:true`, and `/ai reset:true`. If the provider isn’t detected automatically, set `AI_PROVIDER` and optionally `AI_MODEL`.
-9. Set the optional ticket/welcome variables and restart after adding them.
-10. **Landing page + live status (free subdomain):**
+7. **Emoji packs:** after re-inviting with the updated link (Manage Expressions), the console logs `Emoji packs: added 16 emoji(s) to …` on startup. Check **Server Settings → Emoji** for the Goofy DC Emojis, Roblox Rivals Ranks, `check_no`, and `check_yes`. If the console says the permission is missing, re-open the invite link above and restart.
+8. Test staff ranks with `/promote user:@someone reason:test` / `/demote user:@someone reason:test` (uses existing Moderator/Admin/Owner roles; never creates roles). Make sure the bot’s role sits above the ranks it needs to assign.
+9. Add a free AI key as `AI_API_KEY` (e.g. https://aistudio.google.com/api-keys, https://console.groq.com/keys, or https://openrouter.ai/keys) and restart. Test `/ai prompt:hello`, `/ai prompt:tell me a joke private:true`, and `/ai reset:true`. If the provider isn’t detected automatically, set `AI_PROVIDER` and optionally `AI_MODEL`.
+10. Set the optional ticket/welcome variables and restart after adding them.
+11. **Landing page + live status (free subdomain):**
    - On the server's main page, find **Address** (e.g. `node.wispbyte.com:12345`) and note the port number after `:`.
    - Add `WEB_PORT=12345` (your number) in Startup variables, then restart. The console should log `Web page listening on http://localhost:12345`.
    - Open the server's **Subdomains** page (beta) and add a free subdomain linked to this server/port.

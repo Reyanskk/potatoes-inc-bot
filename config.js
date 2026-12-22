@@ -115,6 +115,15 @@ module.exports = {
     reminderMinutes: Math.min(1440, envInt('RIVALS_REMINDER_MINUTES', 30)),
   },
 
+  // Bundled custom emoji packs (goofy DC emojis, Roblox Rivals ranks, check_no)
+  // are added to the server on startup if missing (needs Manage Expressions).
+  // EMOJI_PACK_GUILD_ID defaults to GUILD_ID so other servers are left alone
+  // unless you clear both (then every server the bot joins gets the packs).
+  emojiPacks: {
+    enabled: envBool('EMOJI_PACKS_ENABLED', true),
+    guildId: envId('EMOJI_PACK_GUILD_ID') || envId('GUILD_ID'),
+  },
+
   // AI chat (/ai). Works with a free provider API key: Google Gemini (AI
   // Studio), Groq, OpenRouter, or any OpenAI-compatible endpoint via AI_BASE_URL.
   // When AI_PROVIDER is omitted, it is detected from the key prefix

@@ -29,7 +29,7 @@ function previewStatus() {
     discordJsVersion,
     inviteUrl: '',
     botInviteUrl:
-      'https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=268553232&integration_type=0&scope=bot%20applications.commands',
+      'https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands',
     updatedAt: new Date().toISOString(),
   };
 }

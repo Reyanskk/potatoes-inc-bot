@@ -9,10 +9,10 @@ Application / Bot: `Potatoes INC.・[By Reyansk]` (`1583443029245825064`)
 > Invite the bot to the new server with the required permissions:
 
 ```
-https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=268553232&integration_type=0&scope=bot%20applications.commands
+https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands
 ```
 
-Permissions included: View Channels, Send Messages, Embed Links, Read Message History, Attach Files, Manage Roles, Manage Channels.
+Permissions included: View Channels, Send Messages, Embed Links, Read Message History, Attach Files, Manage Roles, Manage Channels, Manage Expressions. **Already invited?** Open the link above once and approve — it grants **Manage Expressions** so the bot can add the bundled server emojis.
 
 ## Commands
 
@@ -70,6 +70,19 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 - `/drops list` shows active drops; `/drops cancel id` ends one now and deletes its role; `/drops extend id duration` adds time (capped at 30 days from now).
 - Active drops are saved in `data/drops.json` and checked every 15 seconds, so timers survive restarts. If a role is manually deleted early, the drop is cleaned up automatically.
 - Requires **Manage Roles** for the bot (its highest role must sit above the drop role) and for the staff member using `/drop` or `/drops`.
+
+### Bundled emoji packs
+
+On startup the bot adds 16 custom emojis to the server (skipping any whose names already exist) and keeps them up to date on future updates:
+
+- **Goofy DC Emojis** (from [emoji.gg/pack/5978](https://emoji.gg/pack/5978-goofy-dc-emojis)): `:pepehaha:` `:sad_sponge:` `:pepe_angry:` `:wtf:` `:goofysleep:` `:manface:` `:skibidi_roblox:`
+- **Roblox Rivals Ranks** (from [emoji.gg/pack/73416](https://emoji.gg/pack/73416-roblox-rivals-ranks)): `:rivals_onyx:` `:rivals_silver:` `:rivals_nemesis:` `:rivals_bronze:` `:rivals_gold:` `:rivals_diamond:` `:rivals_platinum:`
+- **Extra** (from emoji.gg): `:check_no:` `:check_yes:`
+
+- **Permission:** the bot needs **Manage Expressions** to add emojis — use the updated invite link at the top of this README once (re-approving the same bot updates its permissions). If the permission is missing, the console warns and nothing breaks.
+- **Storage:** the PNGs are bundled in `assets/emojis/` (all under Discord’s 256 KB limit) so startup never depends on emoji.gg being reachable.
+- **Scope & controls:** imports only into `EMOJI_PACK_GUILD_ID` (defaults to `GUILD_ID`). Set `EMOJI_PACKS_ENABLED=false` to turn auto-import off completely; clear `EMOJI_PACK_GUILD_ID` and `GUILD_ID` to add the packs to every server the bot joins.
+- **Slot limit:** if the server runs out of emoji slots, the rest are skipped with a warning; existing emojis are never overwritten.
 
 ### Rivals Night (`/rivals`)
 
@@ -193,6 +206,8 @@ Copy `.env.example` to `.env` and fill in:
 | `RIVALS_NIGHT_VOICE_ID` | Optional | Existing voice channel to mention in the LIVE announcement; nothing is ever created/deleted |
 | `RIVALS_PING_ROLE_ID` | Optional | Extra role to ping on reminders/LIVE announcements (✅ attendees are always pinged) |
 | `RIVALS_REMINDER_MINUTES` | Optional | Default reminder minutes before start (default `30`; `0` = no reminder) |
+| `EMOJI_PACKS_ENABLED` | Optional | Auto-add the bundled custom emoji packs on startup (default `true`) |
+| `EMOJI_PACK_GUILD_ID` | Optional | Server that receives the bundled emojis (defaults to `GUILD_ID`) |
 | `AI_API_KEY` | Optional | Free AI provider key for `/ai` (Gemini, Groq, or OpenRouter). Secret — never commit it |
 | `AI_PROVIDER` | Optional | `gemini` (default), `groq`, `openrouter`, or `openai`. Auto-detected from the key prefix (`gsk_` → Groq, `sk-or-` → OpenRouter), `AI_BASE_URL`, or Gemini |
 | `AI_MODEL` | Optional | Model override. Defaults: `gemini-helium`, `openai/gpt-oss-20b`, `openrouter/free`, or `gpt-4o-mini` for generic OpenAI-compatible |
@@ -219,7 +234,7 @@ npm start
 npm test
 ```
 
-`npm test` runs the local Rivals Night tests (`tests/rivals.test.js`) — no Discord connection or token needed.
+`npm test` runs the local Rivals Night and emoji pack tests (`tests/*.test.js`) — no Discord connection or token needed.
 
 Enable **Server Members** and **Message Content** in the Developer Portal if you want welcome messages and auto-replies. If either is off, the bot still starts with the remaining features.
 

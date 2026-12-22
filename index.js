@@ -20,6 +20,7 @@ const config = require('./config');
 const { AiError, askAi, providerLabel, resolveProvider } = require('./ai');
 const { startWebServer } = require('./web');
 const { RivalsNight } = require('./rivals');
+const { ensureEmojiPacks } = require('./emoji-packs');
 const { version: BOT_VERSION } = require('./package.json');
 
 const COLOR = config.embedColor;
@@ -4513,7 +4514,7 @@ async function handleAiCommand(interaction) {
 // Client setup and handlers
 // ---------------------------------------------------------------------------
 
-const WEB_INVITE_PERMISSIONS = '268553232';
+const WEB_INVITE_PERMISSIONS = '1342295056';
 
 function buildPublicStatus() {
   const current = client;
@@ -4629,6 +4630,10 @@ function registerClientHandlers(candidate) {
     startBirthdayScheduler(readyClient);
     startDropScheduler(readyClient);
     rivalsNight.startScheduler(readyClient);
+
+    await ensureEmojiPacks(readyClient, config).catch((error) =>
+      console.warn('Emoji pack import failed:', error.message),
+    );
 
     await pruneTickets(readyClient).catch((error) =>
       console.warn('Could not prune stale tickets:', error.message),
