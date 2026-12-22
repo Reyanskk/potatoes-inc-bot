@@ -37,6 +37,10 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/drops list` | Show active drops and time left *(requires Manage Roles)* |
 | `/drops cancel id` | End a drop early and delete its role *(requires Manage Roles)* |
 | `/drops extend id duration` | Add more time to an active drop *(requires Manage Roles)* |
+| `/rivals night time [mode] [note] [remind]` | Schedule a Roblox Rivals Night with ✅/❓/❌ RSVP buttons, reminder, and LIVE announcement in the dedicated `#🎮・rivals-night` text channel *(requires Manage Events or Manage Server)* |
+| `/rivals list` | Show upcoming and live Rivals Nights |
+| `/rivals cancel [id]` | Cancel an upcoming Rivals Night *(requires Manage Events or Manage Server)* |
+| `/rivals end [id]` | End the live Rivals Night now *(requires Manage Events or Manage Server)* |
 | `/ai prompt [private] [reset]` | Chat with the AI assistant using a free provider API key (Gemini, Groq, or OpenRouter) |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
 | `/version` | Bot version, uptime, discord.js/Node versions |
@@ -66,6 +70,20 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 - `/drops list` shows active drops; `/drops cancel id` ends one now and deletes its role; `/drops extend id duration` adds time (capped at 30 days from now).
 - Active drops are saved in `data/drops.json` and checked every 15 seconds, so timers survive restarts. If a role is manually deleted early, the drop is cleaned up automatically.
 - Requires **Manage Roles** for the bot (its highest role must sit above the drop role) and for the staff member using `/drop` or `/drops`.
+
+### Rivals Night (`/rivals`)
+
+Roblox Rivals events for the friend group: schedule a night, friends RSVP with buttons, the bot reminds the ✅ list, and posts a big **RIVALS NIGHT IS LIVE!** announcement at start time.
+
+- **Schedule:** `/rivals night time:"8pm" [mode:Ranked] [note:"Custom lobbies after"] [remind:30]` — requires **Manage Events** or **Manage Server** (server owner always allowed).
+- **Where it posts:** a dedicated text channel **`#🎮・rivals-night`** is created once automatically on startup if missing (needs bot **Manage Channels**). The bot remembers its channel ID, so **drag/move the channel anywhere you like** and events keep posting there — existing channels are never renamed, moved, or reorganized. Set `RIVALS_NIGHT_CHANNEL_ID` to use a specific channel instead, or if the bot cannot create the channel it falls back to the channel where the command was run.
+- **Time formats:** `8pm`, `8:30pm`, `20:00`, `today 8pm`, `tomorrow 8pm`, `tmr 8pm`, or relative `in 2m` / `in 45s` / `1h30m` for quick tests. Times are read in `RIVALS_TIMEZONE` (or `TIMEZONE`), default **`Asia/Kolkata`**. If a clock time already passed today (without `today`), it schedules for tomorrow; `today 8am` in the past returns an error. Embed timestamps use Discord `<t:...:F>`/`<t:...:R>`, so everyone sees it in their own local time.
+- **RSVP buttons:** **✅ I'm in**, **❓ Maybe**, **❌ Can't make it** — clicking toggles your RSVP and updates the counts/lists live in the embed. Buttons stay active while scheduled/live and disable once ended/cancelled.
+- **Reminder:** 30 minutes before start by default (set `RIVALS_REMINDER_MINUTES` or the `remind` option; `0` disables). Pings only members who clicked ✅ plus `RIVALS_PING_ROLE_ID` if set — never `@everyone`. If the night is scheduled inside the reminder window, the reminder is skipped.
+- **LIVE announcement:** at start time posts **🔴 RIVALS NIGHT IS LIVE!** with a **Play Rivals on Roblox** link button and pings the ✅ attendees (plus the optional role). No voice channels are ever created, moved, or deleted — if you set `RIVALS_NIGHT_VOICE_ID` to an existing voice channel, the live embed simply mentions it.
+- **Management:** `/rivals list` shows upcoming/live nights, `/rivals cancel [id]` cancels the next upcoming night (pings the ✅ list so they know), `/rivals end [id]` ends the live night and closes the buttons. A live night auto-ends after 4 hours; if the bot was offline more than 30 minutes past start time, the event is marked missed quietly.
+- **Persistence:** events and the remembered channel are saved in `data/rivals-night.json` and checked every 15 seconds, so restarts don't lose or duplicate anything.
+- **Quick test:** `/rivals night time:"in 1m" mode:Test note:"Testing"` → click the RSVP buttons → wait for the LIVE announcement → `/rivals end`. Use `/rivals cancel` before the minute is up to test cancellation.
 
 ### AI chat (`/ai`)
 
@@ -170,6 +188,11 @@ Copy `.env.example` to `.env` and fill in:
 | `TICKET_PANEL_TITLE` / `TICKET_PANEL_DESCRIPTION` | Optional | Panel text |
 | `BIRTHDAY_CHANNEL_ID` | Optional | Channel for birthday announcements (or use `/b-day channel`) |
 | `BIRTHDAY_TIMEZONE` | Optional | IANA timezone for birthday announcements (default `Asia/Kolkata`) |
+| `RIVALS_TIMEZONE` / `TIMEZONE` | Optional | IANA timezone used to read `/rivals night` times (default `Asia/Kolkata`) |
+| `RIVALS_NIGHT_CHANNEL_ID` | Optional | Text channel for Rivals Night events (default: auto-created `#🎮・rivals-night`) |
+| `RIVALS_NIGHT_VOICE_ID` | Optional | Existing voice channel to mention in the LIVE announcement; nothing is ever created/deleted |
+| `RIVALS_PING_ROLE_ID` | Optional | Extra role to ping on reminders/LIVE announcements (✅ attendees are always pinged) |
+| `RIVALS_REMINDER_MINUTES` | Optional | Default reminder minutes before start (default `30`; `0` = no reminder) |
 | `AI_API_KEY` | Optional | Free AI provider key for `/ai` (Gemini, Groq, or OpenRouter). Secret — never commit it |
 | `AI_PROVIDER` | Optional | `gemini` (default), `groq`, `openrouter`, or `openai`. Auto-detected from the key prefix (`gsk_` → Groq, `sk-or-` → OpenRouter), `AI_BASE_URL`, or Gemini |
 | `AI_MODEL` | Optional | Model override. Defaults: `gemini-helium`, `openai/gpt-oss-20b`, `openrouter/free`, or `gpt-4o-mini` for generic OpenAI-compatible |
@@ -193,7 +216,10 @@ Only `DISCORD_TOKEN` and `AI_API_KEY` are secrets. Keep `.env` out of Git.
 ```bash
 npm install
 npm start
+npm test
 ```
+
+`npm test` runs the local Rivals Night tests (`tests/rivals.test.js`) — no Discord connection or token needed.
 
 Enable **Server Members** and **Message Content** in the Developer Portal if you want welcome messages and auto-replies. If either is off, the bot still starts with the remaining features.
 

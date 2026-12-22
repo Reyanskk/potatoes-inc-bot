@@ -102,6 +102,19 @@ module.exports = {
     timezone: envId('BIRTHDAY_TIMEZONE') || 'Asia/Kolkata',
   },
 
+  // Roblox Rivals events (/rivals): Rivals Night RSVP embed, reminder and LIVE
+  // announcement. Posts in a dedicated text channel created once if missing
+  // (move it anywhere — the bot remembers its ID). Times are read in
+  // RIVALS_TIMEZONE (or TIMEZONE). No voice channels are ever created/deleted;
+  // set RIVALS_NIGHT_VOICE_ID to mention an existing voice channel.
+  rivals: {
+    timezone: envId('RIVALS_TIMEZONE') || envId('TIMEZONE') || 'Asia/Kolkata',
+    channelId: envId('RIVALS_NIGHT_CHANNEL_ID'),
+    voiceChannelId: envId('RIVALS_NIGHT_VOICE_ID'),
+    pingRoleId: envId('RIVALS_PING_ROLE_ID'),
+    reminderMinutes: Math.min(1440, envInt('RIVALS_REMINDER_MINUTES', 30)),
+  },
+
   // AI chat (/ai). Works with a free provider API key: Google Gemini (AI
   // Studio), Groq, OpenRouter, or any OpenAI-compatible endpoint via AI_BASE_URL.
   // When AI_PROVIDER is omitted, it is detected from the key prefix

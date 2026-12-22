@@ -1,11 +1,12 @@
 {
   "name": "starter-bot",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "Lightweight Discord starter bot: utility commands, role management, tickets, AI chat, welcome messages, and a landing page with live bot status and an interactive potato mascot",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "preview": "node preview-web.js"
+    "preview": "node preview-web.js",
+    "test": "node --test tests/rivals.test.js"
   },
   "engines": {
     "node": ">=18"

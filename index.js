@@ -19,11 +19,13 @@ const fs = require('fs');
 const config = require('./config');
 const { AiError, askAi, providerLabel, resolveProvider } = require('./ai');
 const { startWebServer } = require('./web');
+const { RivalsNight } = require('./rivals');
 const { version: BOT_VERSION } = require('./package.json');
 
 const COLOR = config.embedColor;
 let client;
 let webServer = null;
+const rivalsNight = new RivalsNight(config);
 
 function textEmbed(description, extra = {}) {
   return { color: COLOR, description, ...extra };
@@ -488,6 +490,65 @@ const commands = [
       option
         .setName('reset')
         .setDescription('Forget this conversation in this channel and start fresh'),
+    ),
+  new SlashCommandBuilder()
+    .setName('rivals')
+    .setDescription('Roblox Rivals events — Rivals Night RSVP, reminders and live announcements')
+    .addSubcommand((sub) =>
+      sub
+        .setName('night')
+        .setDescription('Schedule a Rivals Night (RSVP buttons, reminder, live announcement)')
+        .addStringOption((option) =>
+          option
+            .setName('time')
+            .setDescription('When? e.g. 8pm, 20:30, tomorrow 8pm, in 2m (quick test)')
+            .setRequired(true)
+            .setMaxLength(40),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('mode')
+            .setDescription('Mode shown on the event (default Ranked)')
+            .setMaxLength(60),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('note')
+            .setDescription('Optional note shown on the event')
+            .setMaxLength(200),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('remind')
+            .setDescription('Reminder minutes before start (default 30; 0 = no reminder)')
+            .setMinValue(0)
+            .setMaxValue(1440),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('list').setDescription('Show upcoming and live Rivals Nights'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('cancel')
+        .setDescription('Cancel an upcoming Rivals Night (defaults to the next one)')
+        .addIntegerOption((option) =>
+          option
+            .setName('id')
+            .setDescription('Event number from /rivals list')
+            .setMinValue(1),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('end')
+        .setDescription('End the live Rivals Night now')
+        .addIntegerOption((option) =>
+          option
+            .setName('id')
+            .setDescription('Event number from /rivals list')
+            .setMinValue(1),
+        ),
     ),
   new SlashCommandBuilder()
     .setName('version')
@@ -4555,6 +4616,10 @@ function registerClientHandlers(candidate) {
 
     await applyServerUpgrades(readyClient);
 
+    await rivalsNight
+      .ensureGuildChannels(readyClient)
+      .catch((error) => console.warn('Rivals Night channel setup failed:', error.message));
+
     try {
       await registerCommands(readyClient);
     } catch (error) {
@@ -4563,6 +4628,7 @@ function registerClientHandlers(candidate) {
 
     startBirthdayScheduler(readyClient);
     startDropScheduler(readyClient);
+    rivalsNight.startScheduler(readyClient);
 
     await pruneTickets(readyClient).catch((error) =>
       console.warn('Could not prune stale tickets:', error.message),
@@ -4587,11 +4653,16 @@ function registerClientHandlers(candidate) {
       delete ticketState.open[channel.id];
       saveTicketState();
     }
+    rivalsNight.handleChannelDelete(channel);
   });
 
   candidate.on(Events.InteractionCreate, async (interaction) => {
     try {
       if (interaction.isButton()) {
+        if (interaction.customId.startsWith('rivals_rsvp:')) {
+          await rivalsNight.handleButton(interaction);
+          return;
+        }
         if (interaction.customId.startsWith('drop_claim:')) {
           await handleDropClaimButton(interaction);
           return;
@@ -4719,6 +4790,16 @@ function registerClientHandlers(candidate) {
                       '`/drops extend id duration` — add time to an active drop',
                     ].join('\n'),
                   },
+                  {
+                    name: 'Rivals Night',
+                    value: [
+                      '`/rivals night time:8pm [mode] [note] [remind]` — Roblox Rivals event with ✅/❓/❌ RSVP buttons, reminder, and LIVE announcement *(Manage Events)*',
+                      '`/rivals list` — upcoming and live Rivals Nights',
+                      '`/rivals cancel [id]` — cancel an upcoming night *(Manage Events)*',
+                      '`/rivals end [id]` — end a live night now *(Manage Events)*',
+                      'Times: `8pm`, `8:30pm`, `20:00`, `tomorrow 8pm`, `in 2m` (quick test)',
+                    ].join('\n'),
+                  },
                 ],
                 footer: { text: `Starter Bot v${BOT_VERSION}` },
               },
@@ -4817,6 +4898,10 @@ function registerClientHandlers(candidate) {
           await handleDropsCommand(interaction);
           break;
 
+        case 'rivals':
+          await rivalsNight.handleCommand(interaction);
+          break;
+
         case 'ai':
           await handleAiCommand(interaction);
           break;
@@ -4895,6 +4980,7 @@ async function start() {
   loadQuotes();
   loadBirthdays();
   loadDrops();
+  rivalsNight.load();
 
   if (config.web.enabled) {
     webServer = await startWebServer({
