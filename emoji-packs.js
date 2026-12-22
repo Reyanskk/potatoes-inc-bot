@@ -51,6 +51,57 @@ const EMOJI_PACKS = [
       { name: 'check_yes', file: 'check_yes.png' },
     ],
   },
+  {
+    id: 'cat-memes',
+    title: 'Cat Memes',
+    source: 'https://emoji.gg/pack/364889-cat-memes',
+    emojis: [
+      { name: 'kittenpray', file: 'kittenpray.png' },
+      { name: 'thumbsupcat', file: 'thumbsupcat.png' },
+      { name: 'mlemcat', file: 'mlemcat.png' },
+      { name: 'drollingcat', file: 'drollingcat.png' },
+      { name: 'sadcat_thumbsup', file: 'sadcat_thumbsup.png' },
+      { name: 'aliencat', file: 'aliencat.png' },
+      { name: 'sad_cat', file: 'sad_cat.png' },
+      { name: 'confused_cat', file: 'confused_cat.png' },
+      { name: 'sillycatface', file: 'sillycatface.png' },
+      { name: 'kitty', file: 'kitty.png' },
+      { name: 'angycat', file: 'angycat.png' },
+      { name: 'cat_cry', file: 'cat_cry.png' },
+    ],
+  },
+  {
+    id: 'premium-pepe-collection-vol-2',
+    title: 'Premium Pepe Collection Vol 2',
+    source: 'https://emoji.gg/pack/566320-premium-pepe-collection-vol-2',
+    emojis: [
+      { name: 'justalittle', file: 'justalittle.png' },
+      { name: 'pepeme', file: 'pepeme.png' },
+      { name: 'pepeeww', file: 'pepeeww.png' },
+      { name: 'pepewtf', file: 'pepewtf.png' },
+      { name: 'boomer', file: 'boomer.png' },
+      { name: 'cool', file: 'cool.png' },
+      { name: 'pepeno', file: 'pepeno.png' },
+      { name: 'pepeyes', file: 'pepeyes.png' },
+      { name: 'pepecool', file: 'pepecool.png' },
+      { name: 'pepesalute', file: 'pepesalute.png' },
+      { name: 'pepefu', file: 'pepefu.png' },
+      { name: 'pepefu2', file: 'pepefu2.png' },
+      { name: 'pepewdym', file: 'pepewdym.png' },
+      { name: 'pepe_knife', file: 'pepe_knife.png' },
+      { name: 'pepe_dislike', file: 'pepe_dislike.png' },
+      { name: 'pepe_star', file: 'pepe_star.png' },
+      { name: 'pepe_joke', file: 'pepe_joke.png' },
+      { name: 'pepe_cry', file: 'pepe_cry.png' },
+      { name: 'pepeheart', file: 'pepeheart.png' },
+      { name: 'pepe_drink', file: 'pepe_drink.png' },
+      { name: 'pepegenius', file: 'pepegenius.png' },
+      { name: 'pepehmmcoffee', file: 'pepehmmcoffee.png' },
+      { name: 'hart', file: 'hart.png' },
+      { name: 'pepemiami', file: 'pepemiami.png' },
+      { name: 'pepebless', file: 'pepebless.png' },
+    ],
+  },
 ];
 
 const PACK_EMOJIS = EMOJI_PACKS.flatMap((pack) =>
@@ -220,8 +271,17 @@ async function ensureEmojiPacks(readyClient, config = {}, { logger = console } =
         );
       }
       if (summary.limitReached) {
+        const pending = summary.failed
+          .filter(
+            (entry) =>
+              entry.error === 'server emoji limit reached' ||
+              /maximum number of.*emoji|emoji limit|too many emojis/i.test(entry.error),
+          )
+          .map((entry) => `:${entry.name}:`);
         logger.warn(
-          `Emoji packs: ${name} reached its emoji slot limit — only ${summary.added.length} of ${summary.total} missing emojis were added.`,
+          `Emoji packs: ${name} reached its emoji slot limit — added ${summary.added.length}; still pending: ${
+            pending.join(' ') || 'none'
+          }. Delete some emojis or boost the server (Level 1 = 100 slots), then restart to add the rest.`,
         );
       }
     } catch (error) {

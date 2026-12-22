@@ -73,16 +73,18 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 ### Bundled emoji packs
 
-On startup the bot adds 16 custom emojis to the server (skipping any whose names already exist) and keeps them up to date on future updates:
+On startup the bot adds up to **53 custom emojis** to the server (skipping any whose names already exist) and keeps them up to date on future updates:
 
 - **Goofy DC Emojis** (from [emoji.gg/pack/5978](https://emoji.gg/pack/5978-goofy-dc-emojis)): `:pepehaha:` `:sad_sponge:` `:pepe_angry:` `:wtf:` `:goofysleep:` `:manface:` `:skibidi_roblox:`
 - **Roblox Rivals Ranks** (from [emoji.gg/pack/73416](https://emoji.gg/pack/73416-roblox-rivals-ranks)): `:rivals_onyx:` `:rivals_silver:` `:rivals_nemesis:` `:rivals_bronze:` `:rivals_gold:` `:rivals_diamond:` `:rivals_platinum:`
 - **Extra** (from emoji.gg): `:check_no:` `:check_yes:`
+- **Cat Memes** (from [emoji.gg/pack/364889](https://emoji.gg/pack/364889-cat-memes), **non-animated only**): `:kittenpray:` `:thumbsupcat:` `:mlemcat:` `:drollingcat:` `:sadcat_thumbsup:` `:aliencat:` `:sad_cat:` `:confused_cat:` `:sillycatface:` `:kitty:` `:angycat:` `:cat_cry:`
+- **Premium Pepe Collection Vol 2** (from [emoji.gg/pack/566320](https://emoji.gg/pack/566320-premium-pepe-collection-vol-2), **non-animated only**): `:justalittle:` `:pepeme:` `:pepeeww:` `:pepewtf:` `:boomer:` `:cool:` `:pepeno:` `:pepeyes:` `:pepecool:` `:pepesalute:` `:pepefu:` `:pepefu2:` `:pepewdym:` `:pepe_knife:` `:pepe_dislike:` `:pepe_star:` `:pepe_joke:` `:pepe_cry:` `:pepeheart:` `:pepe_drink:` `:pepegenius:` `:pepehmmcoffee:` `:hart:` `:pepemiami:` `:pepebless:`
 
 - **Permission:** the bot needs **Manage Expressions** to add emojis — use the updated invite link at the top of this README once (re-approving the same bot updates its permissions). If the permission is missing, the console warns and nothing breaks.
-- **Storage:** the PNGs are bundled in `assets/emojis/` (all under Discord’s 256 KB limit) so startup never depends on emoji.gg being reachable.
+- **Storage:** the PNGs are bundled in `assets/emojis/` (all under Discord’s 256 KB limit) so startup never depends on emoji.gg being reachable. Animated `.gif` emojis from those packs are intentionally skipped.
 - **Scope & controls:** imports only into `EMOJI_PACK_GUILD_ID` (defaults to `GUILD_ID`). Set `EMOJI_PACKS_ENABLED=false` to turn auto-import off completely; clear `EMOJI_PACK_GUILD_ID` and `GUILD_ID` to add the packs to every server the bot joins.
-- **Slot limit:** if the server runs out of emoji slots, the rest are skipped with a warning; existing emojis are never overwritten.
+- **Slot limit:** Discord’s base servers have **50 emoji slots** (Level 1 = 100, Level 2 = 150, Level 3 = 250), while the bundle now contains 53 emojis. If the server runs out of slots, the rest are listed as pending in the console and added automatically on a later restart once slots are free (delete a few emojis or boost the server). Existing emojis are never overwritten or deleted.
 
 ### Rivals Night (`/rivals`)
 

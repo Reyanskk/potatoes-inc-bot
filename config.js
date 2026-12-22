@@ -115,8 +115,9 @@ module.exports = {
     reminderMinutes: Math.min(1440, envInt('RIVALS_REMINDER_MINUTES', 30)),
   },
 
-  // Bundled custom emoji packs (goofy DC emojis, Roblox Rivals ranks, check_no)
-  // are added to the server on startup if missing (needs Manage Expressions).
+  // Bundled custom emoji packs (goofy DC emojis, Roblox Rivals ranks, check_no/check_yes,
+  // Cat Memes, Premium Pepe Collection Vol 2 — non-animated only) are added to the
+  // server on startup if missing (needs Manage Expressions).
   // EMOJI_PACK_GUILD_ID defaults to GUILD_ID so other servers are left alone
   // unless you clear both (then every server the bot joins gets the packs).
   emojiPacks: {

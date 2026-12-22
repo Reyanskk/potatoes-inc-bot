@@ -12,7 +12,7 @@ Use a **separate Wispbyte server** from the RLRP bot (Wispbyte's free plan is on
 https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands
 ```
 
-- **Already invited?** Open the invite link above once and approve it: that adds **Manage Expressions**, which the bot needs to upload the bundled emoji packs (goofy DC emojis, Roblox Rivals ranks, `check_no`, `check_yes`). Re-approving the same bot updates its permissions without removing it.
+- **Already invited?** Open the invite link above once and approve it: that adds **Manage Expressions**, which the bot needs to upload the bundled emoji packs (Goofy DC Emojis, Roblox Rivals Ranks, `check_no`, `check_yes`, Cat Memes, and Premium Pepe Collection Vol 2 — non-animated emojis only). Re-approving the same bot updates its permissions without removing it.
 - In the Developer Portal → Bot → **Privileged Gateway Intents**, enable **Server Members** (welcome) and **Message Content** (auto-replies) if you want those features. The bot still starts without them.
 
 ## 2. Wispbyte server setup
@@ -77,11 +77,11 @@ git pull --ff-only && ([ -d node_modules/@napi-rs/canvas ] || npm ci --omit=dev)
 
 1. Start the server.
 2. Console should show `Logged in as Potatoes INC.・[By Reyansk]` and `Registered … slash commands in guild 1583440654695010378`.
-3. Run `/version` in the new server — it should show **v1.2.7**.
+3. Run `/version` in the new server — it should show **v1.2.8**.
 4. Run `/ticketpanel` in the desired channel, then click **Create Ticket** to test.
 5. Test drops with `/drop role:"Test Drop" duration:1m winners:1` — click **Claim**, then confirm the role is deleted and the drop message updates when the minute is up. Use `/drops cancel id` to clean up immediately.
 6. Test **Rivals Night**: after the bot starts, the dedicated text channel **`#🎮・rivals-night`** is created automatically (drag it wherever you want in the server). Run `/rivals night time:"in 1m" mode:Test note:"Testing"` → click the **✅ I'm in / ❓ Maybe / ❌ Can't make it** buttons and watch the counts update → wait for the **🔴 RIVALS NIGHT IS LIVE!** announcement with the **Play Rivals on Roblox** button → run `/rivals end` to close it. No voice channel is created or deleted. Use `/rivals list` and `/rivals cancel` to check the other actions.
-7. **Emoji packs:** after re-inviting with the updated link (Manage Expressions), the console logs `Emoji packs: added 16 emoji(s) to …` on startup. Check **Server Settings → Emoji** for the Goofy DC Emojis, Roblox Rivals Ranks, `check_no`, and `check_yes`. If the console says the permission is missing, re-open the invite link above and restart.
+7. **Emoji packs:** after re-inviting with the updated link (Manage Expressions), the console logs `Emoji packs: added … emoji(s) to …` on startup. Check **Server Settings → Emoji** for the Goofy DC Emojis, Roblox Rivals Ranks, `check_no`, `check_yes`, Cat Memes (static only), and Premium Pepe Collection Vol 2 (static only) — 53 emojis total. If the console says the permission is missing, re-open the invite link above and restart. If it says the emoji slot limit was reached, it lists the pending emojis: delete a few emojis or boost the server (Level 1 = 100 slots) and restart to add the rest.
 8. Test staff ranks with `/promote user:@someone reason:test` / `/demote user:@someone reason:test` (uses existing Moderator/Admin/Owner roles; never creates roles). Make sure the bot’s role sits above the ranks it needs to assign.
 9. Add a free AI key as `AI_API_KEY` (e.g. https://aistudio.google.com/api-keys, https://console.groq.com/keys, or https://openrouter.ai/keys) and restart. Test `/ai prompt:hello`, `/ai prompt:tell me a joke private:true`, and `/ai reset:true`. If the provider isn’t detected automatically, set `AI_PROVIDER` and optionally `AI_MODEL`.
 10. Set the optional ticket/welcome variables and restart after adding them.
