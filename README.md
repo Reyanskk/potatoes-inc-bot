@@ -43,6 +43,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/rivals end [id]` | End the live Rivals Night now *(requires Manage Events or Manage Server)* |
 | `/ai prompt [private] [reset]` | Chat with the AI assistant using a free provider API key (Gemini, Groq, or OpenRouter) |
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
+| `.afk [reason]` | Mark yourself away; pings/replies show your AFK status until your next message |
 | `/version` | Bot version, uptime, discord.js/Node versions |
 
 ### Quotes
@@ -181,6 +182,14 @@ autoReplies: [
 ```
 
 Matching is exact, case-insensitive, and ignores trailing `!?.,`. Each reply has a 10-second per-channel cooldown. Auto-replies require the **Message Content** intent; welcome messages require the **Server Members** intent.
+
+### AFK
+
+- `.afk` or `.afk <reason>` — marks you away (e.g. `.afk eating dinner`)
+- Anyone who **@mentions** you or **replies** to one of your messages gets:
+  > 😴 @you has been AFK for **42 min** — eating dinner.
+- Your next message clears it and the bot replies with how long you were gone
+- AFK state is saved to `data/afk.json`, so restarts don't wipe it
 
 ## Configuration
 
