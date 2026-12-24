@@ -9,10 +9,10 @@ Application / Bot: `Potatoes INC.・[By Reyansk]` (`1583443029245825064`)
 > Invite the bot to the new server with the required permissions:
 
 ```
-https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands
+https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1409403920&integration_type=0&scope=bot%20applications.commands
 ```
 
-Permissions included: View Channels, Send Messages, Embed Links, Read Message History, Attach Files, Manage Roles, Manage Channels, Manage Expressions. **Already invited?** Open the link above once and approve — it grants **Manage Expressions** so the bot can add the bundled server emojis.
+Permissions included: View Channels, Send Messages, Embed Links, Read Message History, Attach Files, Manage Roles, Manage Channels, Manage Expressions, Change Nickname. **Already invited?** Open the link above once and approve — it grants **Manage Expressions** (so the bot can add the bundled server emojis) and **Change Nickname** (for `/bot set name:...`).
 
 ## Commands
 
@@ -22,6 +22,7 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/help` | List the available commands |
 | `/serverinfo` | Server name, members, owner, roles, creation date, boosts |
 | `/whois [user]` | User info card: username, ID, nickname, timestamps, roles, highest role, timeout |
+| `/bot view\|set\|reset` | Set or reset the bot’s **server-specific avatar** (PNG/JPG/WEBP, 10 MB max) and **server nickname** *(requires Manage Server)* |
 | `/addrole user role` | Give a member a role *(requires Manage Roles)* |
 | `/removerole user role` | Remove a role from a member *(requires Manage Roles)* |
 | `/promote user [reason]` | Move a staff member up one staff rank *(Owner/Admin/Manage Roles)* |
@@ -47,6 +48,16 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/ticketpanel` | Post the **Create Ticket** panel *(requires Manage Channels)* |
 | `.afk [reason]` | Mark yourself away; pings/replies show your AFK status until your next message |
 | `/version` | Bot version, uptime, discord.js/Node versions |
+
+### Per-server bot profile (`/bot`)
+
+Discord lets bots override their avatar and nickname **per server** while keeping the global identity everywhere else.
+
+- `/bot view` — shows whether the bot is using a custom server avatar/nickname and when it was saved
+- `/bot set [avatar] [name]` — upload a PNG, JPG, or WEBP image (max 10 MB) and/or set a nickname (1–32 characters); either or both can be provided
+- `/bot reset what:avatar|name|all` — clears the server avatar back to the global avatar, clears the nickname back to the global name, or both
+- Requires **Manage Server** (or the server owner). Only affects the server where it is run; DMs and other servers keep the global avatar and name.
+- The nickname needs the bot’s **Change Nickname** permission (included in the invite link above). The avatar is saved under `data/server-avatars/<guildId>.<ext>` with metadata in `data/bot-profile.json` and re-applied on startup if Discord loses it.
 
 ### Quotes
 

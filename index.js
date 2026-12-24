@@ -26,6 +26,11 @@ const {
   levelRoleRowList,
   rewardRolesForLevel,
 } = require('./level-roles');
+const {
+  MAX_AVATAR_BYTES: MAX_BOT_AVATAR_BYTES,
+  detectAvatarExtension,
+  normalizeNickname,
+} = require('./bot-profile');
 const { version: BOT_VERSION } = require('./package.json');
 
 const COLOR = config.embedColor;
@@ -142,6 +147,54 @@ function ticketSettingsFor(guildId) {
     staffRoleIds,
     logChannelId: setup.ticketLogChannelId || config.tickets.logChannelId,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Per-server bot profile overrides (/bot): avatar image + nickname + metadata.
+// Saved under data/bot-profile.json and data/server-avatars/<guildId>.<ext>.
+// ---------------------------------------------------------------------------
+
+const BOT_PROFILE_FILE = path.join(config.dataDir, 'bot-profile.json');
+const SERVER_AVATAR_DIR = path.join(config.dataDir, 'server-avatars');
+const botProfileState = { guilds: {} };
+
+function loadBotProfiles() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(BOT_PROFILE_FILE, 'utf8'));
+    botProfileState.guilds =
+      raw.guilds && typeof raw.guilds === 'object' && !Array.isArray(raw.guilds)
+        ? raw.guilds
+        : {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('Could not read the bot profile state:', error.message);
+    }
+  }
+}
+
+function saveBotProfiles() {
+  try {
+    fs.mkdirSync(path.dirname(BOT_PROFILE_FILE), { recursive: true });
+    fs.writeFileSync(BOT_PROFILE_FILE, JSON.stringify(botProfileState, null, 2));
+  } catch (error) {
+    console.warn('Could not save the bot profile state:', error.message);
+  }
+}
+
+function botProfileFor(guildId) {
+  if (
+    !botProfileState.guilds[guildId] ||
+    typeof botProfileState.guilds[guildId] !== 'object' ||
+    Array.isArray(botProfileState.guilds[guildId])
+  ) {
+    botProfileState.guilds[guildId] = {};
+  }
+  return botProfileState.guilds[guildId];
+}
+
+function savedAvatarPath(filename) {
+  if (!filename) return null;
+  return path.join(SERVER_AVATAR_DIR, path.basename(String(filename)));
 }
 
 // ---------------------------------------------------------------------------
@@ -627,6 +680,47 @@ const commands = [
             .setName('id')
             .setDescription('Event number from /rivals list')
             .setMinValue(1),
+        ),
+    ),
+  new SlashCommandBuilder()
+    .setName('bot')
+    .setDescription('Customize the bot’s avatar and nickname in this server')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+      sub
+        .setName('view')
+        .setDescription('Show the bot’s per-server avatar and nickname'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('set')
+        .setDescription('Set a server-specific avatar and/or nickname')
+        .addAttachmentOption((option) =>
+          option
+            .setName('avatar')
+            .setDescription('New avatar image (PNG, JPG or WEBP, max 10 MB)'),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('name')
+            .setDescription('Server nickname for the bot (1–32 characters)')
+            .setMaxLength(32),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('reset')
+        .setDescription('Remove the server-specific avatar and/or nickname')
+        .addStringOption((option) =>
+          option
+            .setName('what')
+            .setDescription('What to reset')
+            .setRequired(true)
+            .addChoices(
+              { name: 'Avatar', value: 'avatar' },
+              { name: 'Nickname', value: 'name' },
+              { name: 'Both', value: 'all' },
+            ),
         ),
     ),
   new SlashCommandBuilder()
@@ -5076,10 +5170,302 @@ async function handleAiCommand(interaction) {
 }
 
 // ---------------------------------------------------------------------------
+// /bot: per-server avatar and nickname overrides (staff-only)
+// ---------------------------------------------------------------------------
+
+function escapeProfileText(value) {
+  return String(value).replace(/([\\*_~`|>])/g, '\\$1');
+}
+
+function discordTimestamp(iso) {
+  const ms = Date.parse(iso || '');
+  return Number.isFinite(ms) ? `<t:${Math.floor(ms / 1000)}:R>` : null;
+}
+
+async function handleBotCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'This command only works inside a server.');
+
+  const isOwner = guild.ownerId === interaction.user.id;
+  const canManage =
+    isOwner || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+  if (!canManage) {
+    return respond(
+      interaction,
+      'You need **Manage Server** to change the bot’s avatar or nickname in this server.',
+    );
+  }
+
+  const me = guild.members.me;
+  if (!me) {
+    return respond(interaction, 'I couldn’t find my member in this server. Try again in a moment.');
+  }
+
+  const sub = interaction.options.getSubcommand();
+
+  if (sub === 'view') {
+    const profile = botProfileState.guilds[guild.id] || {};
+    const lines = [
+      `**Server avatar:** ${me.avatar ? 'Custom' : 'Global default'}`,
+      `**Server nickname:** ${me.nickname ? `**${escapeProfileText(me.nickname)}**` : 'None (uses global name)'}`,
+    ];
+    const savedAvatar = discordTimestamp(profile.avatarUpdatedAt);
+    const savedName = discordTimestamp(profile.nicknameUpdatedAt);
+    if (me.avatar && savedAvatar) lines.push(`-# Saved ${savedAvatar}`);
+    if (me.nickname && savedName) lines.push(`-# Nickname saved ${savedName}`);
+
+    return interaction.reply({
+      embeds: [
+        {
+          color: COLOR,
+          title: '🤖 Bot Server Profile',
+          description: lines.join('\n'),
+          thumbnail: { url: me.displayAvatarURL({ extension: 'png', size: 256 }) },
+          footer: { text: 'Only affects this server • /bot set or /bot reset' },
+        },
+      ],
+      ephemeral: true,
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'set') {
+    const attachment = interaction.options.getAttachment('avatar');
+    const rawName = interaction.options.getString('name');
+    if (!attachment && rawName === null) {
+      return respond(
+        interaction,
+        'Provide an **avatar**, a **name**, or both. Example: `/bot set name:Community Bot`.',
+      );
+    }
+
+    let nickname = null;
+    if (rawName !== null) {
+      const normalized = normalizeNickname(rawName);
+      if (!normalized.ok) return respond(interaction, normalized.error);
+      nickname = normalized.nickname;
+    }
+
+    if (attachment && Number(attachment.size) > MAX_BOT_AVATAR_BYTES) {
+      return respond(
+        interaction,
+        'That image is too large — avatars must be **10 MB** or smaller.',
+      );
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    let avatarBuffer = null;
+    let avatarExt = null;
+    if (attachment) {
+      try {
+        const response = await fetch(attachment.url);
+        if (!response.ok) throw new Error(`download failed (${response.status})`);
+        const arrayBuffer = await response.arrayBuffer();
+        avatarBuffer = Buffer.from(arrayBuffer);
+      } catch (error) {
+        return interaction.editReply({
+          embeds: [textEmbed(`❌ Couldn’t download that image: ${error.message}`)],
+          allowedMentions: { parse: [] },
+        });
+      }
+      if (avatarBuffer.length === 0 || avatarBuffer.length > MAX_BOT_AVATAR_BYTES) {
+        return interaction.editReply({
+          embeds: [
+            textEmbed('❌ That image is too large or empty — avatars must be **10 MB** or smaller.'),
+          ],
+          allowedMentions: { parse: [] },
+        });
+      }
+      avatarExt = detectAvatarExtension(avatarBuffer);
+      if (!avatarExt) {
+        return interaction.editReply({
+          embeds: [
+            textEmbed('❌ Unsupported image format — upload a **PNG, JPG, or WEBP** image.'),
+          ],
+          allowedMentions: { parse: [] },
+        });
+      }
+    }
+
+    const profile = botProfileFor(guild.id);
+    const lines = [];
+    const reason = `Server profile updated by ${interaction.user.tag}`;
+
+    if (avatarBuffer) {
+      let applied = false;
+      try {
+        await guild.members.editMe({ avatar: avatarBuffer, reason });
+        applied = true;
+      } catch (error) {
+        console.warn('Could not set server avatar:', error.message);
+        lines.push(`❌ Could not set the server avatar: ${error.message}`);
+      }
+      if (applied) {
+        try {
+          fs.mkdirSync(SERVER_AVATAR_DIR, { recursive: true });
+          const filename = `${String(guild.id).replace(/[^0-9]/g, '') || 'guild'}.${avatarExt}`;
+          const previous = profile.avatarFile ? path.basename(String(profile.avatarFile)) : null;
+          if (previous && previous !== filename) {
+            fs.rmSync(path.join(SERVER_AVATAR_DIR, previous), { force: true });
+          }
+          fs.writeFileSync(path.join(SERVER_AVATAR_DIR, filename), avatarBuffer);
+          profile.avatarFile = filename;
+          profile.avatarUpdatedAt = new Date().toISOString();
+          profile.avatarUpdatedBy = interaction.user.id;
+          lines.push('✅ Server avatar updated.');
+        } catch (error) {
+          console.warn('Could not save server avatar for restart:', error.message);
+          lines.push('⚠️ Avatar changed in Discord, but saving it for restarts failed.');
+        }
+      }
+    }
+
+    if (nickname !== null) {
+      try {
+        await guild.members.editMe({ nick: nickname, reason });
+        profile.nickname = nickname;
+        profile.nicknameUpdatedAt = new Date().toISOString();
+        profile.nicknameUpdatedBy = interaction.user.id;
+        lines.push(`✅ Server nickname set to **${escapeProfileText(nickname)}**.`);
+      } catch (error) {
+        console.warn('Could not set server nickname:', error.message);
+        lines.push(`❌ Could not set the server nickname: ${error.message}`);
+      }
+    }
+
+    saveBotProfiles();
+
+    return interaction.editReply({
+      embeds: [
+        textEmbed(lines.join('\n') || 'Nothing changed.', {
+          title: '🤖 Bot Server Profile',
+          footer: { text: 'Only affects this server' },
+        }),
+      ],
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'reset') {
+    const what = interaction.options.getString('what', true);
+    await interaction.deferReply({ ephemeral: true });
+
+    const profile = botProfileState.guilds[guild.id]
+      ? { ...botProfileState.guilds[guild.id] }
+      : {};
+    const lines = [];
+    const reason = `Server profile reset by ${interaction.user.tag}`;
+
+    if (what === 'avatar' || what === 'all') {
+      let cleared = !me.avatar;
+      if (me.avatar) {
+        try {
+          await guild.members.editMe({ avatar: null, reason });
+          cleared = true;
+          lines.push('✅ Server avatar reset to the global avatar.');
+        } catch (error) {
+          console.warn('Could not reset server avatar:', error.message);
+          lines.push(`❌ Could not reset the server avatar: ${error.message}`);
+        }
+      } else {
+        lines.push('ℹ️ Already using the global avatar.');
+      }
+      if (cleared) {
+        const oldFile = profile.avatarFile;
+        delete profile.avatarFile;
+        delete profile.avatarUpdatedAt;
+        delete profile.avatarUpdatedBy;
+        const filePath = savedAvatarPath(oldFile);
+        if (filePath) {
+          try {
+            fs.rmSync(filePath, { force: true });
+          } catch (error) {
+            console.warn('Could not delete saved server avatar:', error.message);
+          }
+        }
+      }
+    }
+
+    if (what === 'name' || what === 'all') {
+      let cleared = !me.nickname;
+      if (me.nickname) {
+        try {
+          await guild.members.editMe({ nick: null, reason });
+          cleared = true;
+          lines.push('✅ Server nickname cleared.');
+        } catch (error) {
+          console.warn('Could not clear server nickname:', error.message);
+          lines.push(`❌ Could not clear the server nickname: ${error.message}`);
+        }
+      } else {
+        lines.push('ℹ️ No server nickname is set.');
+      }
+      if (cleared) {
+        delete profile.nickname;
+        delete profile.nicknameUpdatedAt;
+        delete profile.nicknameUpdatedBy;
+      }
+    }
+
+    if (Object.keys(profile).length) botProfileState.guilds[guild.id] = profile;
+    else delete botProfileState.guilds[guild.id];
+    saveBotProfiles();
+
+    return interaction.editReply({
+      embeds: [
+        textEmbed(lines.join('\n') || 'Nothing to reset.', {
+          title: '🤖 Bot Server Profile',
+          footer: { text: 'Only affects this server' },
+        }),
+      ],
+      allowedMentions: { parse: [] },
+    });
+  }
+}
+
+async function applyBotProfiles(readyClient) {
+  for (const guild of readyClient.guilds.cache.values()) {
+    const profile = botProfileState.guilds[guild.id];
+    if (!profile) continue;
+    const me = guild.members.me;
+    if (!me) continue;
+
+    if (profile.avatarFile && !me.avatar) {
+      const filePath = savedAvatarPath(profile.avatarFile);
+      try {
+        const buffer = fs.readFileSync(filePath);
+        if (detectAvatarExtension(buffer)) {
+          await guild.members.editMe({
+            avatar: buffer,
+            reason: 'Restore saved server avatar',
+          });
+        } else {
+          console.warn(`Saved server avatar for ${guild.name} is not PNG, JPG or WEBP — skipping.`);
+        }
+      } catch (error) {
+        console.warn(`Could not restore server avatar for ${guild.name}:`, error.message);
+      }
+    }
+
+    if (profile.nickname && me.nickname !== profile.nickname) {
+      try {
+        await guild.members.editMe({
+          nick: profile.nickname,
+          reason: 'Restore saved server nickname',
+        });
+      } catch (error) {
+        console.warn(`Could not restore server nickname for ${guild.name}:`, error.message);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Client setup and handlers
 // ---------------------------------------------------------------------------
 
-const WEB_INVITE_PERMISSIONS = '1342295056';
+const WEB_INVITE_PERMISSIONS = '1409403920';
 
 function buildPublicStatus() {
   const current = client;
@@ -5181,6 +5567,7 @@ function registerClientHandlers(candidate) {
     );
 
     await applyServerUpgrades(readyClient);
+    await applyBotProfiles(readyClient);
 
     for (const guild of readyClient.guilds.cache.values()) {
       try {
@@ -5302,6 +5689,7 @@ function registerClientHandlers(candidate) {
                       '`/ping` — check the bot latency',
                       '`/serverinfo` — server details',
                       '`/whois [user]` — user info card',
+                      '`/bot view|set|reset` — change the bot’s avatar or nickname in this server *(Manage Server)*',
                       '`/version` — bot version and uptime',
                     ].join('\n'),
                   },
@@ -5471,6 +5859,10 @@ function registerClientHandlers(candidate) {
           await handleLevelChannelCommand(interaction);
           break;
 
+        case 'bot':
+          await handleBotCommand(interaction);
+          break;
+
         case 'makequote':
           await handleMakeQuoteCommand(interaction);
           break;
@@ -5564,6 +5956,7 @@ async function start() {
 
   loadTicketState();
   loadSetupState();
+  loadBotProfiles();
   loadModerationState();
   loadLevels();
   loadQuotes();

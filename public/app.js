@@ -2,7 +2,7 @@
   'use strict';
 
   const FALLBACK_BOT_INVITE =
-    'https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands';
+    'https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1409403920&integration_type=0&scope=bot%20applications.commands';
 
   let latestStatus = null;
   let fetchedAt = 0;

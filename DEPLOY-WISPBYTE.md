@@ -9,10 +9,11 @@ Use a **separate Wispbyte server** from the RLRP bot (Wispbyte's free plan is on
 - Invite the bot:
 
 ```
-https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1342295056&integration_type=0&scope=bot%20applications.commands
+https://discord.com/oauth2/authorize?client_id=1583443029245825064&permissions=1409403920&integration_type=0&scope=bot%20applications.commands
 ```
 
-- **Already invited?** Open the invite link above once and approve it: that adds **Manage Expressions**, which the bot needs to upload the bundled emoji packs (Goofy DC Emojis, Roblox Rivals Ranks, `check_no`, `check_yes`, Cat Memes, and Premium Pepe Collection Vol 2 — non-animated emojis only). Re-approving the same bot updates its permissions without removing it.
+- **Already invited?** Open the invite link above once and approve it: that adds **Manage Expressions** (for the bundled emoji packs: Goofy DC Emojis, Roblox Rivals Ranks, `check_no`, `check_yes`, Cat Memes, and Premium Pepe Collection Vol 2 — non-animated emojis only) and **Change Nickname** (for `/bot set name:...`). Re-approving the same bot updates its permissions without removing it.
+- Per-server avatar/nickname: use `/bot set avatar:<image> name:<nickname>` in the server (Manage Server). It only changes the bot inside that server; `/bot reset` restores the global avatar/name. Avatar images are saved in `data/server-avatars/` and metadata in `data/bot-profile.json`.
 - In the Developer Portal → Bot → **Privileged Gateway Intents**, enable **Server Members** (welcome) and **Message Content** (auto-replies) if you want those features. The bot still starts without them.
 
 ## 2. Wispbyte server setup
