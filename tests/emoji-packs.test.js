@@ -55,7 +55,7 @@ function makeEmojiGuild({ existing = [], canManage = true, failNames = {} } = {}
 
 test('bundled emoji manifest is valid: names, files, PNG, <= 256 KB', () => {
   assert.deepEqual(validateManifest(), []);
-  assert.equal(PACK_EMOJIS.length, 53);
+  assert.equal(PACK_EMOJIS.length, 50);
   assert.equal(EMOJI_PACKS.length, 5);
 
   const names = PACK_EMOJIS.map((emoji) => emoji.name);
@@ -111,9 +111,6 @@ test('bundled emoji manifest is valid: names, files, PNG, <= 256 KB', () => {
     'pepe_drink',
     'pepegenius',
     'pepehmmcoffee',
-    'hart',
-    'pepemiami',
-    'pepebless',
   ]) {
     assert.ok(names.includes(expected), `${expected} should be bundled`);
   }
@@ -134,12 +131,12 @@ test('ensureGuildPackEmojis uploads only missing emojis and is idempotent', asyn
   const guild = makeEmojiGuild({ existing: ['pepehaha', 'rivals_gold'] });
 
   const first = await ensureGuildPackEmojis(guild, { logger });
-  assert.equal(first.total, 53);
-  assert.equal(first.added.length, 51);
+  assert.equal(first.total, 50);
+  assert.equal(first.added.length, 48);
   assert.deepEqual(first.skipped.sort(), ['pepehaha', 'rivals_gold']);
   assert.deepEqual(first.failed, []);
   assert.equal(first.missingPermission, false);
-  assert.equal(guild.created.length, 51);
+  assert.equal(guild.created.length, 48);
 
   const createdNames = guild.created.map((entry) => entry.name);
   assert.ok(!createdNames.includes('pepehaha'));
@@ -147,7 +144,7 @@ test('ensureGuildPackEmojis uploads only missing emojis and is idempotent', asyn
   assert.ok(createdNames.includes('check_no'));
   assert.ok(createdNames.includes('check_yes'));
   assert.ok(createdNames.includes('kitty'));
-  assert.ok(createdNames.includes('pepebless'));
+  assert.ok(createdNames.includes('pepehmmcoffee'));
   assert.ok(createdNames.includes('rivals_onyx'));
   for (const entry of guild.created) {
     assert.ok(Buffer.isBuffer(entry.attachment), 'attachment should be a Buffer');
@@ -156,8 +153,8 @@ test('ensureGuildPackEmojis uploads only missing emojis and is idempotent', asyn
 
   const second = await ensureGuildPackEmojis(guild, { logger });
   assert.equal(second.added.length, 0);
-  assert.equal(second.skipped.length, 53);
-  assert.equal(guild.created.length, 51);
+  assert.equal(second.skipped.length, 50);
+  assert.equal(guild.created.length, 48);
 });
 
 test('ensureGuildPackEmojis reports missing Manage Expressions permission', async () => {
@@ -173,7 +170,7 @@ test('ensureGuildPackEmojis continues after per-emoji failures and stops at slot
   const logger = silentLogger();
   const flaky = makeEmojiGuild({ failNames: { wtf: 'Unknown emoji image' } });
   const flakySummary = await ensureGuildPackEmojis(flaky, { logger });
-  assert.equal(flakySummary.added.length, 52);
+  assert.equal(flakySummary.added.length, 49);
   assert.deepEqual(flakySummary.failed, [{ name: 'wtf', error: 'Unknown emoji image' }]);
   assert.ok(logger.lines.warn.some((line) => line.includes(':wtf:')));
 
@@ -188,7 +185,7 @@ test('ensureGuildPackEmojis continues after per-emoji failures and stops at slot
   );
   assert.equal(fullSummary.guilds[0].limitReached, true);
   assert.equal(fullSummary.guilds[0].added.length, 0);
-  assert.equal(fullSummary.guilds[0].failed.length, 53);
+  assert.equal(fullSummary.guilds[0].failed.length, 50);
   assert.equal(full.created.length, 0);
   assert.ok(
     logger.lines.warn.some(
@@ -224,10 +221,10 @@ test('ensureEmojiPacks respects the enabled flag and guild filter', async () => 
   );
   assert.equal(scoped.guilds.length, 1);
   assert.equal(scoped.guilds[0].guildId, 'g1');
-  assert.equal(scoped.guilds[0].added.length, 53);
-  assert.equal(guildA.created.length, 53);
+  assert.equal(scoped.guilds[0].added.length, 50);
+  assert.equal(guildA.created.length, 50);
   assert.equal(guildB.created.length, 0);
-  assert.ok(logger.lines.log.some((line) => line.includes('added 53 emoji(s) to Test Server')));
+  assert.ok(logger.lines.log.some((line) => line.includes('added 50 emoji(s) to Test Server')));
 
   const again = await ensureEmojiPacks(
     readyClient,
@@ -235,5 +232,5 @@ test('ensureEmojiPacks respects the enabled flag and guild filter', async () => 
     { logger },
   );
   assert.equal(again.guilds[0].added.length, 0);
-  assert.ok(logger.lines.log.some((line) => line.includes('all 53 emojis already present')));
+  assert.ok(logger.lines.log.some((line) => line.includes('all 50 emojis already present')));
 });

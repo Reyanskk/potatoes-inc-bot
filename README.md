@@ -29,6 +29,8 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 | `/moderate …` | Warn / warnings / clearwarns / timeout / untimeout / kick / ban / unban / purge / slowmode / lock / unlock (also prefix `p!`, `P!`, `p`, `P`) |
 | `/xp [user]` | Level, XP progress, and XP rank |
 | `/levels` | Top 10 members by XP |
+| `/levelroles setup\|list\|add\|remove` | Configure automatic level reward roles (create defaults, map/unmap custom roles) *(requires Manage Roles)* |
+| `/levelchannel set\|off` | Choose where level-up announcements are posted *(requires Manage Channels or Manage Server)* |
 | `/poll question options [hours] [multiple]` | Create a native Discord poll |
 | `/b-day set\|remove\|list\|channel` | Save/list birthdays and set the announcement channel |
 | `/makequote text [user]` | Turn a line into a quote-bot style PNG card and save it |
@@ -74,18 +76,18 @@ Permissions included: View Channels, Send Messages, Embed Links, Read Message Hi
 
 ### Bundled emoji packs
 
-On startup the bot adds up to **53 custom emojis** to the server (skipping any whose names already exist) and keeps them up to date on future updates:
+On startup the bot adds up to **50 custom emojis** to the server (skipping any whose names already exist) and keeps them up to date on future updates:
 
 - **Goofy DC Emojis** (from [emoji.gg/pack/5978](https://emoji.gg/pack/5978-goofy-dc-emojis)): `:pepehaha:` `:sad_sponge:` `:pepe_angry:` `:wtf:` `:goofysleep:` `:manface:` `:skibidi_roblox:`
 - **Roblox Rivals Ranks** (from [emoji.gg/pack/73416](https://emoji.gg/pack/73416-roblox-rivals-ranks)): `:rivals_onyx:` `:rivals_silver:` `:rivals_nemesis:` `:rivals_bronze:` `:rivals_gold:` `:rivals_diamond:` `:rivals_platinum:`
 - **Extra** (from emoji.gg): `:check_no:` `:check_yes:`
 - **Cat Memes** (from [emoji.gg/pack/364889](https://emoji.gg/pack/364889-cat-memes), **non-animated only**): `:kittenpray:` `:thumbsupcat:` `:mlemcat:` `:drollingcat:` `:sadcat_thumbsup:` `:aliencat:` `:sad_cat:` `:confused_cat:` `:sillycatface:` `:kitty:` `:angycat:` `:cat_cry:`
-- **Premium Pepe Collection Vol 2** (from [emoji.gg/pack/566320](https://emoji.gg/pack/566320-premium-pepe-collection-vol-2), **non-animated only**): `:justalittle:` `:pepeme:` `:pepeeww:` `:pepewtf:` `:boomer:` `:cool:` `:pepeno:` `:pepeyes:` `:pepecool:` `:pepesalute:` `:pepefu:` `:pepefu2:` `:pepewdym:` `:pepe_knife:` `:pepe_dislike:` `:pepe_star:` `:pepe_joke:` `:pepe_cry:` `:pepeheart:` `:pepe_drink:` `:pepegenius:` `:pepehmmcoffee:` `:hart:` `:pepemiami:` `:pepebless:`
+- **Premium Pepe Collection Vol 2** (from [emoji.gg/pack/566320](https://emoji.gg/pack/566320-premium-pepe-collection-vol-2), **non-animated only**): `:justalittle:` `:pepeme:` `:pepeeww:` `:pepewtf:` `:boomer:` `:cool:` `:pepeno:` `:pepeyes:` `:pepecool:` `:pepesalute:` `:pepefu:` `:pepefu2:` `:pepewdym:` `:pepe_knife:` `:pepe_dislike:` `:pepe_star:` `:pepe_joke:` `:pepe_cry:` `:pepeheart:` `:pepe_drink:` `:pepegenius:` `:pepehmmcoffee:`
 
 - **Permission:** the bot needs **Manage Expressions** to add emojis — use the updated invite link at the top of this README once (re-approving the same bot updates its permissions). If the permission is missing, the console warns and nothing breaks.
 - **Storage:** the PNGs are bundled in `assets/emojis/` (all under Discord’s 256 KB limit) so startup never depends on emoji.gg being reachable. Animated `.gif` emojis from those packs are intentionally skipped.
 - **Scope & controls:** imports only into `EMOJI_PACK_GUILD_ID` (defaults to `GUILD_ID`). Set `EMOJI_PACKS_ENABLED=false` to turn auto-import off completely; clear `EMOJI_PACK_GUILD_ID` and `GUILD_ID` to add the packs to every server the bot joins.
-- **Slot limit:** Discord’s base servers have **50 emoji slots** (Level 1 = 100, Level 2 = 150, Level 3 = 250), while the bundle now contains 53 emojis. If the server runs out of slots, the rest are listed as pending in the console and added automatically on a later restart once slots are free (delete a few emojis or boost the server). Existing emojis are never overwritten or deleted.
+- **Slot limit:** Discord’s base servers have **50 emoji slots** (Level 1 = 100, Level 2 = 150, Level 3 = 250), and the bundle is sized to fit exactly 50 emojis. If the server already uses some slots, the rest are listed as pending in the console and added automatically on a later restart once slots are free (delete a few emojis or boost the server). Existing emojis are never overwritten or deleted.
 
 ### Rivals Night (`/rivals`)
 
@@ -137,7 +139,16 @@ The bot includes a small built-in web server (only Node built-ins — no extra n
 
 ### Levels
 
-Chatting earns 15–25 XP with a 60-second cooldown. `Level 5/10/20/30/50` roles are assigned automatically on level up. Use `/xp [user]` for a member’s card and `/levels` for the top 10.
+Chatting earns 15–25 XP with a 60-second cooldown. Use `/xp [user]` for a member’s card and `/levels` for the top 10.
+
+**Reward roles (defaults: Level 5, 10, 15, 20, 25, 30, 40, 50, 75, 100)**
+
+- `/levelroles setup` — reuses existing roles with the configured names or creates any missing ones, then saves their IDs in `data/setup.json` *(Manage Roles)*. The bot’s highest role must sit above the reward roles.
+- `/levelroles list` — shows every mapped level, any missing roles, role-order warnings, and the current announcement channel.
+- `/levelroles add level:<n> role:<role>` — map any existing role to any level (1–1000) as a custom reward; overrides the default for that level.
+- `/levelroles remove level:<n>` — unmap a level without deleting the role.
+- On level up the highest earned reward role is assigned and lower reward roles are removed automatically. Existing roles with matching names are linked on startup, so reloading or restarting won’t lose mappings.
+- `/levelchannel set channel:#channel` — set where level-up announcements are posted *(Manage Channels or Manage Server)*; `/levelchannel off` disables them. `LEVEL_CHANNEL_ID` remains the env fallback when no channel has been chosen in Discord.
 
 ### Polls
 

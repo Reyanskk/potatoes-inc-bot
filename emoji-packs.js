@@ -97,9 +97,6 @@ const EMOJI_PACKS = [
       { name: 'pepe_drink', file: 'pepe_drink.png' },
       { name: 'pepegenius', file: 'pepegenius.png' },
       { name: 'pepehmmcoffee', file: 'pepehmmcoffee.png' },
-      { name: 'hart', file: 'hart.png' },
-      { name: 'pepemiami', file: 'pepemiami.png' },
-      { name: 'pepebless', file: 'pepebless.png' },
     ],
   },
 ];

@@ -40,7 +40,8 @@ module.exports = {
   // Optional channel for moderation action logs.
   modLogChannelId: envId('MOD_LOG_CHANNEL_ID'),
 
-  // Optional channel for level-up announcements (created automatically by /setup).
+  // Optional channel for level-up announcements. Can also be set per server
+  // with /levelchannel set (and turned off with /levelchannel off).
   leveling: {
     channelId: envId('LEVEL_CHANNEL_ID'),
     xpMin: 15,
@@ -48,13 +49,20 @@ module.exports = {
     cooldownMs: 60_000,
   },
 
-  // Level reward roles created by /setup and auto-assigned on level up.
+  // Default level reward roles for /levelroles setup. Each level maps to one
+  // role; only the highest earned reward is kept on a member as they level up.
+  // Add more with /levelroles add level:<n> role:<role>.
   levelRoles: [
     { level: 5, name: 'Level 5', color: 0x95a5a6 },
     { level: 10, name: 'Level 10', color: 0x1abc9c },
+    { level: 15, name: 'Level 15', color: 0x2ecc71 },
     { level: 20, name: 'Level 20', color: 0x3498db },
-    { level: 30, name: 'Level 30', color: 0x9b59b6 },
-    { level: 50, name: 'Level 50', color: 0xe67e22 },
+    { level: 25, name: 'Level 25', color: 0x9b59b6 },
+    { level: 30, name: 'Level 30', color: 0xe67e22 },
+    { level: 40, name: 'Level 40', color: 0xe91e63 },
+    { level: 50, name: 'Level 50', color: 0xf1c40f },
+    { level: 75, name: 'Level 75', color: 0x00bcd4 },
+    { level: 100, name: 'Level 100', color: 0xff4d4d },
   ],
 
   // Staff rank ladder for /promote and /demote, bottom → top. Only roles that

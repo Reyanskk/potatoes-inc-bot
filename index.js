@@ -21,6 +21,11 @@ const { AiError, askAi, providerLabel, resolveProvider } = require('./ai');
 const { startWebServer } = require('./web');
 const { RivalsNight } = require('./rivals');
 const { ensureEmojiPacks } = require('./emoji-packs');
+const {
+  normalizeLevel,
+  levelRoleRowList,
+  rewardRolesForLevel,
+} = require('./level-roles');
 const { version: BOT_VERSION } = require('./package.json');
 
 const COLOR = config.embedColor;
@@ -94,12 +99,25 @@ function guildSetup(guildId) {
   return setupState.guilds[guildId] || {};
 }
 
+function ensureGuildSetup(guildId) {
+  if (
+    !setupState.guilds[guildId] ||
+    typeof setupState.guilds[guildId] !== 'object' ||
+    Array.isArray(setupState.guilds[guildId])
+  ) {
+    setupState.guilds[guildId] = {};
+  }
+  return setupState.guilds[guildId];
+}
+
 function welcomeChannelId(guildId) {
   return guildSetup(guildId).welcomeChannelId || config.welcome.channelId;
 }
 
 function levelChannelId(guildId) {
-  return guildSetup(guildId).levelChannelId || config.leveling.channelId;
+  const setup = guildSetup(guildId);
+  // undefined = never configured (use env fallback); null = explicitly off.
+  return setup.levelChannelId === undefined ? config.leveling.channelId : setup.levelChannelId;
 }
 
 function modLogChannelId(guildId) {
@@ -320,6 +338,66 @@ const commands = [
       option.setName('user').setDescription('The member (defaults to you)'),
     ),
   new SlashCommandBuilder().setName('levels').setDescription('Top 10 members by XP'),
+  new SlashCommandBuilder()
+    .setName('levelroles')
+    .setDescription('Configure level reward roles')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
+    .addSubcommand((sub) =>
+      sub
+        .setName('setup')
+        .setDescription('Create missing reward roles and save their level mappings'),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('list').setDescription('Show configured level reward roles and status'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('add')
+        .setDescription('Use an existing role as a reward for a level')
+        .addIntegerOption((option) =>
+          option
+            .setName('level')
+            .setDescription('Level required (1–1000)')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(1000),
+        )
+        .addRoleOption((option) =>
+          option.setName('role').setDescription('Role to give').setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('remove')
+        .setDescription('Stop giving a role for a level (does not delete the role)')
+        .addIntegerOption((option) =>
+          option
+            .setName('level')
+            .setDescription('Level to unmap')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(1000),
+        ),
+    ),
+  new SlashCommandBuilder()
+    .setName('levelchannel')
+    .setDescription('Choose where level-up announcements are posted')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+    .addSubcommand((sub) =>
+      sub
+        .setName('set')
+        .setDescription('Post level-up announcements in a text channel')
+        .addChannelOption((option) =>
+          option
+            .setName('channel')
+            .setDescription('Level-up announcement channel')
+            .setRequired(true)
+            .addChannelTypes(ChannelType.GuildText),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('off').setDescription('Turn off level-up announcements'),
+    ),
   new SlashCommandBuilder()
     .setName('poll')
     .setDescription('Create a poll')
@@ -2584,37 +2662,103 @@ async function announceLevelUp(guild, userId, level) {
     .catch((error) => console.warn('Could not announce the level up:', error.message));
 }
 
+// Keeps level role mappings in sync with roles that exist in the server:
+// drops deleted role IDs and links existing roles whose names match the
+// defaults in config.levelRoles. Never creates roles (use /levelroles setup).
+function backfillLevelRoles(guild) {
+  if (!guild) return;
+  const setup = ensureGuildSetup(guild.id);
+  const hadValue = setup.levelRoleIds !== undefined;
+  const valid =
+    setup.levelRoleIds &&
+    typeof setup.levelRoleIds === 'object' &&
+    !Array.isArray(setup.levelRoleIds);
+  const next = valid ? { ...setup.levelRoleIds } : {};
+  const disabled = new Set(
+    Array.isArray(setup.levelRoleDisabled) ? setup.levelRoleDisabled.map(String) : [],
+  );
+  let changed = hadValue && !valid;
+
+  for (const [key, roleId] of Object.entries(next)) {
+    const level = normalizeLevel(key);
+    if (!level || typeof roleId !== 'string' || !guild.roles.cache.has(roleId)) {
+      delete next[key];
+      changed = true;
+    } else if (String(level) !== key) {
+      delete next[key];
+      next[String(level)] = roleId;
+      changed = true;
+    }
+  }
+
+  for (const entry of config.levelRoles || []) {
+    const level = normalizeLevel(entry.level);
+    if (!level) continue;
+    const key = String(level);
+    if (next[key] || disabled.has(key)) continue;
+    const wanted = String(entry.name || '')
+      .trim()
+      .toLowerCase();
+    if (!wanted) continue;
+    const role = guild.roles.cache.find(
+      (candidate) =>
+        candidate.id !== guild.id &&
+        !candidate.managed &&
+        candidate.name.toLowerCase() === wanted,
+    );
+    if (role) {
+      next[key] = role.id;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    setup.levelRoleIds = next;
+    saveSetupState();
+  } else if (!hadValue) {
+    setup.levelRoleIds = next;
+  }
+}
+
 async function updateLevelRoles(guild, member, level) {
   if (!member) return;
-  const setup = guildSetup(guild.id);
-  const roleIds = setup.levelRoleIds || {};
-  const eligible = config.levelRoles.filter(
-    (entry) => entry.level <= level && roleIds[String(entry.level)],
-  );
-  if (!eligible.length) return;
+  const { topRoleId, roleIds } = rewardRolesForLevel(guildSetup(guild.id), level);
+  if (!topRoleId) return;
 
-  const top = eligible.reduce((best, entry) => (entry.level > best.level ? entry : best));
   const me = guild.members.me;
-  const roles = guild.roles.cache;
+  if (!me || !me.permissions?.has(PermissionFlagsBits.ManageRoles)) return;
 
-  for (const entry of config.levelRoles) {
-    const roleId = roleIds[String(entry.level)];
-    if (!roleId) continue;
-    const role = roles.get(roleId);
-    if (!role) continue;
-    if (me && me.roles.highest.position <= role.position) continue;
+  const topRole = guild.roles.cache.get(topRoleId);
+  if (!topRole) return;
 
-    const has = member.roles.cache.has(roleId);
-    const isTop = entry.level === top.level;
+  const topManageable = me.roles.highest.position > topRole.position;
+  const memberHasTop = member.roles.cache.has(topRoleId);
+  if (!topManageable && !memberHasTop) {
+    console.warn(
+      `Cannot assign level reward role ${topRole.name}: my highest role must be above it.`,
+    );
+    return;
+  }
 
+  if (topManageable && !memberHasTop) {
     try {
-      if (isTop && !has) {
-        await member.roles.add(role, `Level ${level} reward`);
-      } else if (!isTop && has) {
-        await member.roles.remove(role, `Level ${level} reward update`);
-      }
+      await member.roles.add(topRole, `Level ${level} reward`);
     } catch (error) {
-      console.warn(`Could not update level role ${role.name}:`, error.message);
+      console.warn(`Could not assign level reward role ${topRole.name}:`, error.message);
+      return;
+    }
+  }
+
+  for (const roleId of roleIds) {
+    if (roleId === topRoleId) continue;
+    const role = guild.roles.cache.get(roleId);
+    if (!role) continue;
+    if (me.roles.highest.position <= role.position) continue;
+    if (!member.roles.cache.has(roleId)) continue;
+    try {
+      await member.roles.remove(role, `Level ${level} reward update`);
+    } catch (error) {
+      console.warn(`Could not remove lower level reward role ${role.name}:`, error.message);
     }
   }
 }
@@ -2714,6 +2858,295 @@ async function handleLevelsCommand(interaction) {
       },
     ],
   });
+}
+
+// ---------------------------------------------------------------------------
+// /levelroles and /levelchannel: configure level reward roles and where
+// level-up announcements are posted. Settings persist in data/setup.json.
+// ---------------------------------------------------------------------------
+
+async function handleLevelRolesCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Level roles only work inside a server.');
+
+  const sub = interaction.options.getSubcommand();
+  const isOwner = guild.ownerId === interaction.user.id;
+  const canManage =
+    isOwner || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles));
+  if (!canManage) {
+    return respond(interaction, 'You need **Manage Roles** to configure level reward roles.');
+  }
+
+  const me = guild.members.me;
+
+  if (sub === 'list') {
+    const rows = levelRoleRowList(config.levelRoles, guildSetup(guild.id));
+    const lines = rows.map((row) => {
+      const role = row.roleId ? guild.roles.cache.get(row.roleId) : null;
+      if (role) {
+        const custom = row.config ? '' : ' *(custom)*';
+        const warning =
+          me && me.roles.highest.position <= role.position ? ' ⚠️ *above my role*' : '';
+        return `**Level ${row.level}** — <@&${role.id}>${custom}${warning}`;
+      }
+      if (row.roleId) {
+        return `**Level ${row.level}** — ⚠️ mapped role was deleted — run \`/levelroles setup\``;
+      }
+      return `**Level ${row.level}** — ❌ not mapped — run \`/levelroles setup\``;
+    });
+
+    const channelId = levelChannelId(guild.id);
+    const channelText = channelId ? `<#${channelId}>` : 'Off';
+    if (lines.length) lines.push('', `📣 Level-up announcements: ${channelText}`);
+    return interaction.reply({
+      embeds: [
+        textEmbed(
+          lines.length
+            ? lines.join('\n')
+            : 'No level reward roles configured. Add one with `/levelroles add` or run `/levelroles setup`.',
+          {
+            title: '🏅 Level Reward Roles',
+            footer: {
+              text: 'Highest earned reward is kept automatically • Chat to earn XP',
+            },
+          },
+        ),
+      ],
+      ephemeral: true,
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'setup') {
+    if (!me?.permissions?.has(PermissionFlagsBits.ManageRoles)) {
+      return respond(interaction, 'I need the **Manage Roles** permission to create reward roles.');
+    }
+    await interaction.deferReply({ ephemeral: true });
+
+    backfillLevelRoles(guild);
+    const setup = ensureGuildSetup(guild.id);
+    const roleIds = { ...(setup.levelRoleIds || {}) };
+    const disabled = new Set(
+      Array.isArray(setup.levelRoleDisabled) ? setup.levelRoleDisabled.map(String) : [],
+    );
+    const created = [];
+    const reused = [];
+    const warnings = [];
+    const errors = [];
+
+    for (const entry of config.levelRoles || []) {
+      const level = normalizeLevel(entry.level);
+      if (!level) continue;
+      const key = String(level);
+      disabled.delete(key);
+      let role = roleIds[key] ? guild.roles.cache.get(roleIds[key]) : null;
+
+      if (!role) {
+        const wanted = String(entry.name || '')
+          .trim()
+          .toLowerCase();
+        role =
+          guild.roles.cache.find(
+            (candidate) =>
+              candidate.id !== guild.id &&
+              !candidate.managed &&
+              candidate.name.toLowerCase() === wanted,
+          ) || null;
+        if (role) roleIds[key] = role.id;
+      }
+
+      if (role) {
+        reused.push({ level, role });
+        continue;
+      }
+
+      try {
+        const newRole = await guild.roles.create({
+          name: String(entry.name || `Level ${level}`),
+          color: entry.color,
+          reason: 'Level reward role setup via /levelroles setup',
+        });
+        roleIds[key] = newRole.id;
+        created.push({ level, role: newRole });
+      } catch (error) {
+        errors.push(`Level ${level}: ${error.message}`);
+      }
+    }
+
+    for (const item of [...created, ...reused]) {
+      if (me.roles.highest.position <= item.role.position) {
+        warnings.push(
+          `Level ${item.level}: <@&${item.role.id}> is above or equal to my highest role — move my role above it.`,
+        );
+      }
+    }
+
+    setup.levelRoleIds = roleIds;
+    if (disabled.size) setup.levelRoleDisabled = [...disabled];
+    else delete setup.levelRoleDisabled;
+    saveSetupState();
+
+    const lines = [
+      `Mapped **${Object.keys(roleIds).length}** level reward role(s).`,
+    ];
+    if (created.length) {
+      lines.push(
+        '',
+        '**Created:**',
+        ...created.map((item) => `• Level ${item.level}: <@&${item.role.id}>`),
+      );
+    }
+    if (reused.length) {
+      lines.push('', `**Already existed / mapped:** ${reused.length}`);
+    }
+    if (warnings.length) {
+      lines.push('', '**Check role order:**', ...warnings.map((line) => `⚠️ ${line}`));
+    }
+    if (errors.length) {
+      lines.push('', '**Could not create:**', ...errors.map((line) => `❌ ${line}`));
+    }
+
+    return interaction.editReply({
+      embeds: [
+        textEmbed(lines.join('\n'), {
+          title: '🏅 Level Roles Setup',
+          footer: { text: 'Rewards are assigned on level up • Keep my role above them' },
+        }),
+      ],
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'add') {
+    const level = normalizeLevel(interaction.options.getInteger('level', true));
+    const role = interaction.options.getRole('role', true);
+    if (!level) return respond(interaction, 'Level must be between **1** and **1000**.');
+    if (!role || role.id === guild.id || role.name === '@everyone') {
+      return respond(interaction, 'That role cannot be used as a reward.');
+    }
+    if (role.managed) {
+      return respond(interaction, 'That role is managed by an integration and cannot be assigned.');
+    }
+    if (!me?.permissions?.has(PermissionFlagsBits.ManageRoles)) {
+      return respond(interaction, 'I need the **Manage Roles** permission to assign reward roles.');
+    }
+    if (me.roles.highest.position <= role.position) {
+      return respond(
+        interaction,
+        `I can’t assign **${role.name}** — its position must be below my highest role.`,
+      );
+    }
+    const actorMember = interaction.member;
+    if (
+      !isOwner &&
+      actorMember?.roles?.highest &&
+      actorMember.roles.highest.position <= role.position
+    ) {
+      return respond(
+        interaction,
+        `**${role.name}** is above or equal to your highest role — you can’t assign it.`,
+      );
+    }
+
+    const setup = ensureGuildSetup(guild.id);
+    const roleIds = { ...(setup.levelRoleIds || {}) };
+    const key = String(level);
+    if (roleIds[key] === role.id) {
+      return respond(interaction, `Level **${level}** already uses **${role.name}**.`);
+    }
+    roleIds[key] = role.id;
+    setup.levelRoleIds = roleIds;
+    if (Array.isArray(setup.levelRoleDisabled)) {
+      const disabled = setup.levelRoleDisabled.map(String).filter((item) => item !== key);
+      if (disabled.length) setup.levelRoleDisabled = disabled;
+      else delete setup.levelRoleDisabled;
+    }
+    saveSetupState();
+
+    return interaction.reply({
+      embeds: [
+        textEmbed(
+          `✅ Level **${level}** reward is now <@&${role.id}>.\nMembers keep only their highest earned reward role.`,
+        ),
+      ],
+      ephemeral: true,
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'remove') {
+    const level = normalizeLevel(interaction.options.getInteger('level', true));
+    if (!level) return respond(interaction, 'Level must be between **1** and **1000**.');
+    const setup = ensureGuildSetup(guild.id);
+    const roleIds = { ...(setup.levelRoleIds || {}) };
+    const key = String(level);
+    if (!roleIds[key]) {
+      return respond(interaction, `No reward role is mapped to Level **${level}**.`);
+    }
+    delete roleIds[key];
+    setup.levelRoleIds = roleIds;
+    const disabled = new Set(
+      Array.isArray(setup.levelRoleDisabled) ? setup.levelRoleDisabled.map(String) : [],
+    );
+    disabled.add(key);
+    setup.levelRoleDisabled = [...disabled];
+
+    const isDefault = (config.levelRoles || []).some(
+      (entry) => normalizeLevel(entry.level) === level,
+    );
+    saveSetupState();
+    return respond(
+      interaction,
+      `🗑️ Removed the reward mapping for Level **${level}**. The role itself was not deleted.${
+        isDefault ? ' Running `/levelroles setup` will add this default tier back.' : ''
+      }`,
+    );
+  }
+}
+
+async function handleLevelChannelCommand(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return respond(interaction, 'Level-up announcements only work inside a server.');
+
+  const isOwner = guild.ownerId === interaction.user.id;
+  const perms = interaction.memberPermissions;
+  const canManage =
+    isOwner ||
+    Boolean(perms?.has(PermissionFlagsBits.ManageChannels)) ||
+    Boolean(perms?.has(PermissionFlagsBits.ManageGuild));
+  if (!canManage) {
+    return respond(
+      interaction,
+      'You need **Manage Channels** or **Manage Server** to configure level-up announcements.',
+    );
+  }
+
+  const sub = interaction.options.getSubcommand();
+  const setup = ensureGuildSetup(guild.id);
+
+  if (sub === 'set') {
+    const channel = interaction.options.getChannel('channel', true);
+    if (!channel || channel.type !== ChannelType.GuildText) {
+      return respond(interaction, 'Pick a text channel for level-up announcements.');
+    }
+    setup.levelChannelId = channel.id;
+    saveSetupState();
+    return interaction.reply({
+      embeds: [
+        textEmbed(
+          `✨ Level-up announcements will be posted in <#${channel.id}>.\nMake sure I can send messages there.`,
+        ),
+      ],
+      ephemeral: true,
+      allowedMentions: { parse: [] },
+    });
+  }
+
+  if (sub === 'off') {
+    setup.levelChannelId = null;
+    saveSetupState();
+    return respond(interaction, '🔇 Level-up announcements are now off for this server.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -4749,6 +5182,14 @@ function registerClientHandlers(candidate) {
 
     await applyServerUpgrades(readyClient);
 
+    for (const guild of readyClient.guilds.cache.values()) {
+      try {
+        backfillLevelRoles(guild);
+      } catch (error) {
+        console.warn(`Level role backfill failed for ${guild.name}:`, error.message);
+      }
+    }
+
     await rivalsNight
       .ensureGuildChannels(readyClient)
       .catch((error) => console.warn('Rivals Night channel setup failed:', error.message));
@@ -4892,7 +5333,9 @@ function registerClientHandlers(candidate) {
                     value: [
                       '`/xp [user]` — level, XP, and rank',
                       '`/levels` — top 10 XP leaderboard',
-                      'Chat to earn XP; level roles are assigned automatically',
+                      '`/levelroles setup|list|add|remove` — configure reward roles *(Manage Roles)*',
+                      '`/levelchannel set|off` — set where level-ups are announced *(Manage Channels)*',
+                      'Chat to earn XP; the highest earned level reward is kept automatically',
                     ].join('\n'),
                   },
                   {
@@ -5018,6 +5461,14 @@ function registerClientHandlers(candidate) {
 
         case 'levels':
           await handleLevelsCommand(interaction);
+          break;
+
+        case 'levelroles':
+          await handleLevelRolesCommand(interaction);
+          break;
+
+        case 'levelchannel':
+          await handleLevelChannelCommand(interaction);
           break;
 
         case 'makequote':
